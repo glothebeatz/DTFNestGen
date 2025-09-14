@@ -1,5 +1,8 @@
-import { type User, type InsertUser, type Project, type InsertProject, type Design, type InsertDesign } from "@shared/schema";
+import { type User, type InsertUser, type Project, type InsertProject, type Design, type InsertDesign, users, projects, designs } from "@shared/schema";
 import { randomUUID } from "crypto";
+import { neon } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-http";
+import { eq } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -131,4 +134,88 @@ export class MemStorage implements IStorage {
   }
 }
 
-export const storage = new MemStorage();
+// Database connection
+const sql = neon(process.env.DATABASE_URL!);
+const db = drizzle(sql);
+
+export class PostgreSQLStorage implements IStorage {
+  // User methods
+  async getUser(id: string): Promise<User | undefined> {
+    const result = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    return result[0];
+  }
+
+  async getUserByUsername(username: string): Promise<User | undefined> {
+    const result = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    return result[0];
+  }
+
+  async createUser(insertUser: InsertUser): Promise<User> {
+    const result = await db.insert(users).values(insertUser).returning();
+    return result[0];
+  }
+
+  // Project methods
+  async getProject(id: string): Promise<Project | undefined> {
+    const result = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
+    return result[0];
+  }
+
+  async getProjects(): Promise<Project[]> {
+    return await db.select().from(projects);
+  }
+
+  async createProject(insertProject: InsertProject): Promise<Project> {
+    const result = await db.insert(projects).values(insertProject).returning();
+    return result[0];
+  }
+
+  async updateProject(id: string, updates: Partial<Project>): Promise<Project | undefined> {
+    const result = await db
+      .update(projects)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(projects.id, id))
+      .returning();
+    return result[0];
+  }
+
+  async deleteProject(id: string): Promise<boolean> {
+    // First delete all associated designs
+    await db.delete(designs).where(eq(designs.projectId, id));
+    // Then delete the project
+    const result = await db.delete(projects).where(eq(projects.id, id)).returning();
+    return result.length > 0;
+  }
+
+  // Design methods
+  async getDesign(id: string): Promise<Design | undefined> {
+    const result = await db.select().from(designs).where(eq(designs.id, id)).limit(1);
+    return result[0];
+  }
+
+  async getDesignsByProject(projectId: string): Promise<Design[]> {
+    return await db.select().from(designs).where(eq(designs.projectId, projectId));
+  }
+
+  async createDesign(insertDesign: InsertDesign): Promise<Design> {
+    const result = await db.insert(designs).values(insertDesign).returning();
+    return result[0];
+  }
+
+  async updateDesign(id: string, updates: Partial<Design>): Promise<Design | undefined> {
+    const result = await db
+      .update(designs)
+      .set(updates)
+      .where(eq(designs.id, id))
+      .returning();
+    return result[0];
+  }
+
+  async deleteDesign(id: string): Promise<boolean> {
+    const result = await db.delete(designs).where(eq(designs.id, id)).returning();
+    return result.length > 0;
+  }
+}
+
+// Use PostgreSQL storage in production, MemStorage for development if needed
+export const storage = new PostgreSQLStorage();
