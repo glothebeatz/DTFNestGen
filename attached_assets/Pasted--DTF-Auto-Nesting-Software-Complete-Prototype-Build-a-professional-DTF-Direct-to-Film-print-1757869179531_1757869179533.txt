@@ -1,0 +1,158 @@
+# 🎯 DTF Auto-Nesting Software - Complete Prototype
+
+Build a professional DTF (Direct-to-Film) printing nesting optimization software with the following specifications:
+
+## 🔧 CORE FUNCTIONALITY
+
+### **Canvas & Material Management**
+- **Dynamic canvas input**: Width x Height in both mm and inches with toggle
+- **Popular DTF film sizes**: A4 (210x297mm), A3 (297x420mm), 24"x36", custom sizes
+- **Real-time canvas visualization** with grid overlay and measurement markers
+- **Material cost calculator**: Price per sq cm/inch with waste tracking
+
+### **Design Management System**
+- **File upload**: Support PNG, JPG, SVG with drag-and-drop interface
+- **Design library**: Save, categorize, and search uploaded designs
+- **Automatic shape detection**: Extract precise boundaries from uploaded images
+- **Size validation**: Warn when designs exceed canvas dimensions
+- **Batch import**: Upload multiple designs simultaneously
+
+### **Auto-Nesting Algorithm (CRITICAL)**
+- **Bin packing optimization**: Implement Bottom-Left Fill algorithm
+- **Rotation support**: Auto-rotate designs (0°, 90°, 180°, 270°) for optimal fit
+- **Spacing controls**: Configurable gaps between designs (default 2mm)
+- **Material efficiency**: Display utilization percentage and waste area
+- **Multiple algorithm options**: Best Fit, First Fit, Bottom-Left Fill
+- **Real-time optimization**: Update layout as designs are added/removed
+
+### **Advanced Features**
+- **Cost optimization**: Calculate material costs, show savings vs manual layout
+- **Export functionality**: Generate print-ready PDF with cut lines
+- **Layout templates**: Save common arrangements for repeat jobs
+- **Quantity management**: Specify copies of each design with automatic distribution
+
+## 🎨 UI/UX REQUIREMENTS
+
+### **Modern Interface**
+- **Clean dashboard**: Side panel for controls, main canvas area for visualization
+- **Responsive design**: Works on desktop and tablet
+- **Dark/light theme toggle**
+- **Drag-and-drop**: Move designs within canvas manually
+- **Zoom controls**: Pan and zoom canvas for detailed placement
+
+### **Real-time Feedback**
+- **Live efficiency metrics**: Show material usage percentage as designs are placed
+- **Cost breakdown**: Material cost, waste cost, total per job
+- **Visual indicators**: Color-coded designs (fitted/overflow), boundary warnings
+- **Progress indicators**: Show optimization status during algorithm execution
+
+## 💻 TECHNICAL SPECIFICATIONS
+
+### **Frontend Stack**
+- **React.js** with modern hooks (useState, useEffect, useCallback)
+- **HTML5 Canvas** for design visualization and manipulation
+- **CSS Grid/Flexbox** for responsive layout
+- **File API** for drag-and-drop uploads
+- **Canvas API** for shape rendering and interaction
+
+### **Backend Logic**
+- **JavaScript algorithms**: Pure JS implementation for browser execution
+- **Local storage**: Save projects, designs, and settings
+- **PDF generation**: Use jsPDF for export functionality
+- **Image processing**: Canvas-based image analysis for shape detection
+
+### **Key Algorithms to Implement**
+```javascript
+// Bottom-Left Fill Nesting Algorithm
+function bottomLeftFill(designs, canvasWidth, canvasHeight) {
+  // Sort designs by area (largest first)
+  // For each design, find lowest-leftmost position
+  // Check rotations for better fit
+  // Update placement and continue
+}
+
+// Material Efficiency Calculator
+function calculateEfficiency(placedDesigns, canvasArea) {
+  // Sum design areas
+  // Calculate utilization percentage
+  // Identify waste regions
+}
+```
+
+## 🏗️ PROJECT STRUCTURE
+```
+/dtf-nesting-app
+├── src/
+│   ├── components/
+│   │   ├── Canvas.js           # Main nesting canvas
+│   │   ├── DesignLibrary.js    # Design management
+│   │   ├── CanvasControls.js   # Size/settings panel
+│   │   ├── OptimizationPanel.js # Algorithm controls
+│   │   └── CostCalculator.js   # Pricing display
+│   ├── algorithms/
+│   │   ├── nestingAlgorithms.js # Core optimization logic
+│   │   ├── shapeDetection.js   # Image boundary extraction
+│   │   └── geometryUtils.js    # Helper functions
+│   ├── utils/
+│   │   ├── fileHandlers.js     # Upload/export logic
+│   │   ├── localStorage.js     # Data persistence
+│   │   └── pdfExporter.js      # Print-ready output
+│   └── App.js                  # Main application
+```
+
+## 🎯 IMMEDIATE DELIVERABLES
+
+### **Phase 1: Core Nesting (This Prompt)**
+- Working canvas with manual design placement
+- Basic Bottom-Left Fill algorithm implementation
+- File upload and design visualization
+- Real-time efficiency calculation
+- Canvas size controls with unit conversion
+
+### **Phase 2: Enhancement (Next Prompt)**
+- Advanced rotation optimization
+- Multiple algorithm comparison
+- Cost calculation with material pricing
+- Export to PDF functionality
+
+### **Phase 3: Production Features (Final Prompt)**
+- Design library with categorization
+- Saved layout templates
+- Batch processing capabilities
+- Print queue management
+
+## 🚨 CRITICAL REQUIREMENTS
+
+### **Mathematical Accuracy**
+- Use precise geometric calculations for placement
+- Implement proper collision detection
+- Handle floating-point precision issues
+- Validate all measurements and conversions
+
+### **Performance Optimization**
+- Efficient canvas rendering for large design counts
+- Debounced algorithm execution
+- Progressive loading for large files
+- Memory management for image processing
+
+### **Error Handling**
+- Graceful failure for unsupported file types
+- Validation for canvas dimensions and design sizes
+- Clear user feedback for optimization failures
+- Fallback algorithms if primary method fails
+
+## 🎨 VISUAL DESIGN PRINCIPLES
+- **Professional appearance**: Clean, modern interface suitable for print shops
+- **Intuitive workflow**: Logical progression from upload to optimization to export
+- **Clear feedback**: Visual and numerical indicators for all operations
+- **Accessibility**: Proper contrast, keyboard navigation, screen reader support
+
+---
+
+**BUILD THIS AS A COMPLETE, FUNCTIONAL PROTOTYPE**
+
+Create a fully working DTF nesting software that print shops can immediately use for optimizing their material usage. Focus on the core nesting algorithm accuracy and user experience. Make it production-ready with proper error handling and performance optimization.
+
+The software should feel professional and save print shops significant money through optimized material usage. Target 15-25% material savings compared to manual layout methods.
+
+**Start building now - prioritize the nesting algorithm and canvas functionality first.**
