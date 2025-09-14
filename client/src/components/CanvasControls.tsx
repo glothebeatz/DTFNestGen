@@ -41,9 +41,13 @@ export default function CanvasControls({ settings, onChange }: CanvasControlsPro
     
     const size = PRESET_SIZES[preset as keyof typeof PRESET_SIZES];
     if (size) {
+      // Preset sizes are stored in mm, convert to current unit if needed
+      const width = settings.unit === "in" ? Math.round(size.width / 25.4 * 100) / 100 : size.width;
+      const height = settings.unit === "in" ? Math.round(size.height / 25.4 * 100) / 100 : size.height;
+      
       onChange({ 
-        width: size.width, 
-        height: size.height 
+        width, 
+        height 
       });
     }
   };
