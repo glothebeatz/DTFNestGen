@@ -6,10 +6,11 @@ import Canvas from "@/components/Canvas";
 import DesignLibrary from "@/components/DesignLibrary";
 import CanvasControls from "@/components/CanvasControls";
 import PropertiesPanel from "@/components/PropertiesPanel";
+import AlgorithmComparisonDisplay from "@/components/AlgorithmComparison";
 import { Button } from "@/components/ui/button";
 import { Moon, Sun, Plus, Save } from "lucide-react";
 import type { Project, Design } from "@shared/schema";
-import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
+import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary, AlgorithmComparison, AlgorithmResult } from "@/types/dtf";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
 
 export default function DTFNesting() {
@@ -60,6 +61,10 @@ export default function DTFNesting() {
     totalViolations: 0,
     violations: []
   });
+
+  // Algorithm comparison state
+  const [algorithmComparison, setAlgorithmComparison] = useState<AlgorithmComparison | null>(null);
+  const [isComparingAlgorithms, setIsComparingAlgorithms] = useState(false);
 
   // Theme effect
   useEffect(() => {
@@ -168,6 +173,139 @@ export default function DTFNesting() {
     });
   };
 
+  const handleCompareAlgorithms = () => {
+    if (!currentProject?.id || designs.length === 0) {
+      toast({
+        title: "No Designs to Compare",
+        description: "Please add some designs before comparing algorithms.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    setIsComparingAlgorithms(true);
+
+    // Define all algorithms to test
+    const algorithms = [
+      { value: "bottom-left" as const, name: "Bottom-Left Fill", fn: bottomLeftFill },
+      { value: "best-fit" as const, name: "Best Fit Decreasing", fn: bestFitDecreasing },
+      { value: "first-fit" as const, name: "First Fit Decreasing", fn: firstFitDecreasing }
+    ];
+
+    const results: AlgorithmResult[] = [];
+
+    // Run each algorithm and collect results
+    algorithms.forEach(({ value, name, fn }) => {
+      const startTime = performance.now();
+      
+      const placements = fn(
+        designs,
+        canvasSettings.width,
+        canvasSettings.height,
+        canvasSettings.spacing,
+        canvasSettings.rotationAngles
+      );
+
+      const endTime = performance.now();
+      const executionTime = endTime - startTime;
+
+      // Calculate efficiency metrics for this result based on actual placements
+      const usedArea = placements.reduce((total, placement) => {
+        return total + (placement.width * placement.height);
+      }, 0);
+      
+      const canvasArea = canvasSettings.width * canvasSettings.height;
+      const wasteArea = Math.max(0, canvasArea - usedArea);
+      const utilization = canvasArea > 0 ? (usedArea / canvasArea) * 100 : 0;
+      
+      // Convert to cm² for cost calculations
+      const usedAreaCm2 = usedArea / 100;
+      const wasteAreaCm2 = wasteArea / 100;
+      const canvasAreaCm2 = canvasArea / 100;
+      
+      const materialCost = usedAreaCm2 * canvasSettings.materialCostPerCm2;
+      const wasteCost = wasteAreaCm2 * canvasSettings.materialCostPerCm2;
+
+      const efficiency: EfficiencyMetrics = {
+        utilization,
+        usedArea,
+        wasteArea,
+        designCount: designs.length,
+        totalCopies: placements.length, // Number of actual placed instances
+        materialCost,
+        wasteCost,
+        totalCost: materialCost,
+        savings: materialCost - wasteCost
+      };
+
+      // Mock warnings for now (proper calculation would be complex)
+      const warnings: WarningsSummary = {
+        boundaryViolations: 0,
+        overlapViolations: 0,
+        spacingViolations: 0,
+        totalViolations: 0,
+        violations: []
+      };
+
+      results.push({
+        algorithm: value,
+        algorithmName: name,
+        placements,
+        efficiency,
+        executionTime,
+        warnings
+      });
+    });
+
+    // Find the best results
+    const bestByUtilization = results.reduce((best, current) => 
+      current.efficiency.utilization > best.efficiency.utilization ? current : best
+    );
+
+    const bestByEfficiency = results.reduce((best, current) => 
+      current.efficiency.savings > best.efficiency.savings ? current : best
+    );
+
+    const fastest = results.reduce((best, current) => 
+      current.executionTime < best.executionTime ? current : best
+    );
+
+    const comparison: AlgorithmComparison = {
+      results,
+      bestByUtilization,
+      bestByEfficiency,
+      fastest
+    };
+
+    setAlgorithmComparison(comparison);
+    setIsComparingAlgorithms(false);
+
+    toast({
+      title: "Algorithm Comparison Complete",
+      description: `Compared ${algorithms.length} algorithms. Best utilization: ${bestByUtilization.algorithmName} (${bestByUtilization.efficiency.utilization.toFixed(1)}%)`,
+    });
+  };
+
+  const handleCloseComparison = () => {
+    setAlgorithmComparison(null);
+  };
+
+  const handleSelectAlgorithmResult = (algorithmValue: string, placements: DesignPlacement[]) => {
+    // Update the current algorithm setting
+    setCanvasSettings(prev => ({ ...prev, algorithm: algorithmValue as any }));
+    
+    // Apply the selected placements
+    setPlacedInstances(placements);
+    
+    // Close the comparison modal
+    setAlgorithmComparison(null);
+    
+    toast({
+      title: "Algorithm Result Applied",
+      description: `Applied ${placements.length} placements from ${algorithmValue} algorithm.`,
+    });
+  };
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
       {/* Left Sidebar - Design Library & Controls */}
@@ -208,6 +346,7 @@ export default function DTFNesting() {
           settings={canvasSettings}
           onChange={handleCanvasSettingsChange}
           onAutoNest={handleAutoNest}
+          onCompareAlgorithms={handleCompareAlgorithms}
         />
 
         {/* Design Library */}
@@ -243,6 +382,15 @@ export default function DTFNesting() {
           // Handle design updates
         }}
       />
+
+      {/* Algorithm Comparison Modal */}
+      {algorithmComparison && (
+        <AlgorithmComparisonDisplay
+          comparison={algorithmComparison}
+          onClose={handleCloseComparison}
+          onSelectResult={handleSelectAlgorithmResult}
+        />
+      )}
     </div>
   );
 }

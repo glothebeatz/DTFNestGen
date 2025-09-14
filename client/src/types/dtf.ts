@@ -62,3 +62,19 @@ export interface WarningsSummary {
   totalViolations: number;
   violations: DesignViolation[];
 }
+
+export interface AlgorithmResult {
+  algorithm: "bottom-left" | "best-fit" | "first-fit";
+  algorithmName: string;
+  placements: DesignPlacement[];
+  efficiency: EfficiencyMetrics;
+  executionTime: number; // milliseconds
+  warnings: WarningsSummary;
+}
+
+export interface AlgorithmComparison {
+  results: AlgorithmResult[];
+  bestByUtilization: AlgorithmResult;
+  bestByEfficiency: AlgorithmResult;
+  fastest: AlgorithmResult;
+}

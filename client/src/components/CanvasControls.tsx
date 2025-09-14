@@ -2,13 +2,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Wand2 } from "lucide-react";
+import { Wand2, BarChart3 } from "lucide-react";
 import type { CanvasSettings } from "@/types/dtf";
 
 interface CanvasControlsProps {
   settings: CanvasSettings;
   onChange: (updates: Partial<CanvasSettings>) => void;
   onAutoNest: () => void;
+  onCompareAlgorithms?: () => void;
 }
 
 const PRESET_SIZES = {
@@ -25,7 +26,7 @@ const ALGORITHMS = [
   { value: "first-fit", label: "First Fit Decreasing" }
 ];
 
-export default function CanvasControls({ settings, onChange, onAutoNest }: CanvasControlsProps) {
+export default function CanvasControls({ settings, onChange, onAutoNest, onCompareAlgorithms }: CanvasControlsProps) {
   const handleUnitToggle = () => {
     const newUnit = settings.unit === "mm" ? "in" : "mm";
     const conversionFactor = newUnit === "in" ? 1 / 25.4 : 25.4;
@@ -247,15 +248,27 @@ export default function CanvasControls({ settings, onChange, onAutoNest }: Canva
           </div>
         </div>
         
-        {/* Auto Nest Button */}
-        <Button 
-          className="w-full bg-secondary hover:bg-secondary/90 text-secondary-foreground"
-          onClick={onAutoNest}
-          data-testid="button-auto-nest"
-        >
-          <Wand2 className="w-4 h-4 mr-2" />
-          Auto Nest
-        </Button>
+        {/* Auto Nest Buttons */}
+        <div className="space-y-2">
+          <Button 
+            className="w-full bg-secondary hover:bg-secondary/90 text-secondary-foreground"
+            onClick={onAutoNest}
+            data-testid="button-auto-nest"
+          >
+            <Wand2 className="w-4 h-4 mr-2" />
+            Auto Nest ({ALGORITHMS.find(a => a.value === settings.algorithm)?.label})
+          </Button>
+          
+          <Button 
+            variant="outline"
+            className="w-full"
+            onClick={onCompareAlgorithms || (() => {})}
+            data-testid="button-compare-algorithms"
+          >
+            <BarChart3 className="w-4 h-4 mr-2" />
+            Compare All Algorithms
+          </Button>
+        </div>
       </div>
     </div>
   );
