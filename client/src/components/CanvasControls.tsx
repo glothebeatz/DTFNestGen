@@ -173,19 +173,218 @@ export default function CanvasControls({ settings, onChange, onAutoNest, onCompa
           </div>
         </div>
         
-        {/* Material Cost */}
-        <div>
-          <Label className="text-xs text-muted-foreground mb-1 block">Cost per cm²</Label>
-          <div className="relative">
-            <span className="absolute left-3 top-2 text-xs text-muted-foreground">$</span>
-            <Input
-              type="number"
-              step="0.01"
-              value={settings.materialCostPerCm2}
-              onChange={(e) => handleMaterialCostChange(e.target.value)}
-              className="h-8 pl-6 text-sm"
-              data-testid="input-material-cost"
-            />
+        {/* Business Cost Configuration */}
+        <div className="space-y-3">
+          <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Business Pricing</h4>
+          
+          {/* DTF Film Cost */}
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">DTF Film Cost</Label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <span className="absolute left-3 top-2 text-xs text-muted-foreground">$</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.filmCostPerM2}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      filmCostPerM2: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-8 pl-6 text-sm"
+                  data-testid="input-film-cost"
+                />
+              </div>
+              <Select 
+                value={settings.materialCosts.filmUnit} 
+                onValueChange={(value) => onChange({ 
+                  materialCosts: { 
+                    ...settings.materialCosts, 
+                    filmUnit: value as "m2" | "ft2" 
+                  } 
+                })}
+              >
+                <SelectTrigger className="w-16 h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="m2">m²</SelectItem>
+                  <SelectItem value="ft2">ft²</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          {/* Ink Costs */}
+          <div>
+            <Label className="text-xs text-muted-foreground mb-2 block">Ink Costs (per ml)</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative">
+                <span className="absolute left-2 top-1.5 text-xs text-muted-foreground">C</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.cyanInkCost}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      cyanInkCost: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-7 pl-6 text-xs"
+                  data-testid="input-cyan-cost"
+                />
+              </div>
+              <div className="relative">
+                <span className="absolute left-2 top-1.5 text-xs text-muted-foreground">M</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.magentaInkCost}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      magentaInkCost: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-7 pl-6 text-xs"
+                  data-testid="input-magenta-cost"
+                />
+              </div>
+              <div className="relative">
+                <span className="absolute left-2 top-1.5 text-xs text-muted-foreground">Y</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.yellowInkCost}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      yellowInkCost: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-7 pl-6 text-xs"
+                  data-testid="input-yellow-cost"
+                />
+              </div>
+              <div className="relative">
+                <span className="absolute left-2 top-1.5 text-xs text-muted-foreground">K</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.blackInkCost}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      blackInkCost: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-7 pl-6 text-xs"
+                  data-testid="input-black-cost"
+                />
+              </div>
+            </div>
+            <div className="mt-2">
+              <div className="relative">
+                <span className="absolute left-3 top-2 text-xs text-muted-foreground">W</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.whiteInkCost}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      whiteInkCost: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-8 pl-6 text-sm"
+                  placeholder="White ink cost"
+                  data-testid="input-white-cost"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Powder & Labor Costs */}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Powder $/kg</Label>
+              <div className="relative">
+                <span className="absolute left-2 top-1.5 text-xs text-muted-foreground">$</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.powderCostPerKg}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      powderCostPerKg: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-7 pl-6 text-xs"
+                  data-testid="input-powder-cost"
+                />
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Setup $/job</Label>
+              <div className="relative">
+                <span className="absolute left-2 top-1.5 text-xs text-muted-foreground">$</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.setupCostPerJob}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      setupCostPerJob: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-7 pl-6 text-xs"
+                  data-testid="input-setup-cost"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Labor $/hr</Label>
+              <div className="relative">
+                <span className="absolute left-2 top-1.5 text-xs text-muted-foreground">$</span>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={settings.materialCosts.processingCostPerHour}
+                  onChange={(e) => onChange({ 
+                    materialCosts: { 
+                      ...settings.materialCosts, 
+                      processingCostPerHour: parseFloat(e.target.value) || 0 
+                    } 
+                  })}
+                  className="h-7 pl-6 text-xs"
+                  data-testid="input-processing-cost"
+                />
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Time min/m²</Label>
+              <Input
+                type="number"
+                step="0.1"
+                value={settings.materialCosts.estimatedProcessingTimePerM2}
+                onChange={(e) => onChange({ 
+                  materialCosts: { 
+                    ...settings.materialCosts, 
+                    estimatedProcessingTimePerM2: parseFloat(e.target.value) || 0 
+                  } 
+                })}
+                className="h-7 text-xs"
+                data-testid="input-processing-time"
+              />
+            </div>
           </div>
         </div>
       </div>

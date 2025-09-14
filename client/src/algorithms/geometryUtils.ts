@@ -56,7 +56,22 @@ export function calculateCanvasArea(settings: CanvasSettings): number {
 }
 
 /**
- * Calculate material efficiency metrics
+ * Estimate ink coverage for CMYK + White based on design type and area
+ * This is a simplified estimation - in a real system, this would analyze actual image data
+ */
+function estimateInkCoverage(designArea: number) {
+  // Typical DTF print coverage percentages (these would be analyzed from actual designs in production)
+  return {
+    cyan: 0.25,    // 25% coverage
+    magenta: 0.25, // 25% coverage  
+    yellow: 0.25,  // 25% coverage
+    black: 0.15,   // 15% coverage
+    white: 0.85,   // 85% coverage (white base layer)
+  };
+}
+
+/**
+ * Calculate comprehensive material efficiency metrics with detailed cost breakdown
  */
 export function calculateEfficiency(designs: Design[], settings: CanvasSettings): EfficiencyMetrics {
   const canvasArea = calculateCanvasArea(settings);
@@ -64,20 +79,84 @@ export function calculateEfficiency(designs: Design[], settings: CanvasSettings)
   const utilization = canvasArea > 0 ? (totalDesignArea / canvasArea) * 100 : 0;
   const wasteArea = Math.max(0, canvasArea - totalDesignArea);
   
-  // Convert areas to cm² for cost calculation
+  // Convert areas to different units
   const canvasAreaCm2 = canvasArea / 100; // mm² to cm²
-  const wasteAreaCm2 = wasteArea / 100;
+  const canvasAreaM2 = canvasAreaCm2 / 10000; // cm² to m²
   const usedAreaCm2 = totalDesignArea / 100;
+  const usedAreaM2 = usedAreaCm2 / 10000;
+  const wasteAreaCm2 = wasteArea / 100;
+  const wasteAreaM2 = wasteAreaCm2 / 10000;
   
-  const materialCost = canvasAreaCm2 * settings.materialCostPerCm2;
-  const wasteCost = wasteAreaCm2 * settings.materialCostPerCm2;
-  const totalCost = materialCost;
+  const costs = settings.materialCosts;
+  
+  // Film cost calculation
+  const filmCostPerM2 = costs.filmUnit === "ft2" ? costs.filmCostPerM2 * 10.764 : costs.filmCostPerM2; // Convert ft² to m²
+  const filmCost = canvasAreaM2 * filmCostPerM2;
+  const wasteFilmCost = wasteAreaM2 * filmCostPerM2;
+  
+  // Powder cost calculation (typically ~30g per m²)
+  const powderUsageKgPerM2 = 0.03; // 30g per m²
+  const powderUsage = canvasAreaM2 * powderUsageKgPerM2;
+  const powderCost = powderUsage * costs.powderCostPerKg;
+  const wastePowderCost = wasteAreaM2 * powderUsageKgPerM2 * costs.powderCostPerKg;
+  
+  // Ink coverage estimation
+  const inkCoverage = estimateInkCoverage(usedAreaCm2);
+  
+  // Ink cost calculation (based on coverage and configurable ink consumption)
+  const inkConsumptionMlPerCm2 = costs.inkMlPerCm2At100 || 0.0015; // Default to realistic 0.0015ml per cm² at 100% coverage
+  const cyanInkCost = usedAreaCm2 * inkCoverage.cyan * inkConsumptionMlPerCm2 * costs.cyanInkCost;
+  const magentaInkCost = usedAreaCm2 * inkCoverage.magenta * inkConsumptionMlPerCm2 * costs.magentaInkCost;
+  const yellowInkCost = usedAreaCm2 * inkCoverage.yellow * inkConsumptionMlPerCm2 * costs.yellowInkCost;
+  const blackInkCost = usedAreaCm2 * inkCoverage.black * inkConsumptionMlPerCm2 * costs.blackInkCost;
+  const whiteInkCost = usedAreaCm2 * inkCoverage.white * inkConsumptionMlPerCm2 * costs.whiteInkCost;
+  const totalInkCost = cyanInkCost + magentaInkCost + yellowInkCost + blackInkCost + whiteInkCost;
+  
+  // Labor cost calculation
+  const setupCost = costs.setupCostPerJob;
+  const processingTimeHours = (canvasAreaM2 * costs.estimatedProcessingTimePerM2) / 60; // Convert minutes to hours
+  const processingCost = processingTimeHours * costs.processingCostPerHour;
+  
+  // Cost breakdown
+  const costBreakdown = {
+    // Material costs
+    filmCost,
+    
+    // Ink costs
+    cyanInkCost,
+    magentaInkCost,
+    yellowInkCost,
+    blackInkCost,
+    whiteInkCost,
+    totalInkCost,
+    
+    // Other costs
+    powderCost,
+    setupCost,
+    processingCost,
+    
+    // Totals
+    materialCost: filmCost + powderCost,
+    productionCost: totalInkCost + setupCost + processingCost,
+    totalCost: filmCost + powderCost + totalInkCost + setupCost + processingCost,
+    
+    // Waste costs
+    wasteFilmCost,
+    wastePowderCost,
+    totalWasteCost: wasteFilmCost + wastePowderCost,
+  };
   
   // Calculate savings compared to manual layout (assume 20% less efficient)
   const manualEfficiency = utilization * 0.8;
-  const manualCanvasArea = totalDesignArea / (manualEfficiency / 100);
-  const manualCost = (manualCanvasArea / 100) * settings.materialCostPerCm2;
-  const savings = Math.max(0, manualCost - totalCost);
+  const manualCanvasArea = manualEfficiency > 0 ? totalDesignArea / (manualEfficiency / 100) : canvasArea;
+  const manualCanvasAreaM2 = manualCanvasArea / 1000000; // mm² to m²
+  
+  // Manual layout would use more material
+  const manualFilmCost = manualCanvasAreaM2 * filmCostPerM2;
+  const manualPowderCost = manualCanvasAreaM2 * powderUsageKgPerM2 * costs.powderCostPerKg;
+  const manualMaterialCost = manualFilmCost + manualPowderCost;
+  
+  const savings = Math.max(0, manualMaterialCost - (filmCost + powderCost));
 
   return {
     utilization,
@@ -85,10 +164,16 @@ export function calculateEfficiency(designs: Design[], settings: CanvasSettings)
     wasteArea,
     designCount: designs.length,
     totalCopies: designs.reduce((sum, design) => sum + design.copies, 0),
-    materialCost,
-    wasteCost,
-    totalCost,
-    savings
+    
+    // Legacy fields (mapped to new structure)
+    materialCost: costBreakdown.materialCost, // Film + powder only (corrected mapping)
+    wasteCost: costBreakdown.totalWasteCost,
+    totalCost: costBreakdown.totalCost,
+    savings,
+    
+    // New detailed breakdown
+    costBreakdown,
+    inkCoverage,
   };
 }
 

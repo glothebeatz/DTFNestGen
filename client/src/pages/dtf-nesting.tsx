@@ -12,6 +12,7 @@ import { Moon, Sun, Plus, Save } from "lucide-react";
 import type { Project, Design } from "@shared/schema";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary, AlgorithmComparison, AlgorithmResult } from "@/types/dtf";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
+import { calculateEfficiency } from "@/algorithms/geometryUtils";
 
 export default function DTFNesting() {
   const { toast } = useToast();
@@ -25,7 +26,30 @@ export default function DTFNesting() {
     width: 210,
     height: 297,
     unit: "mm",
-    materialCostPerCm2: 0.05,
+    materialCostPerCm2: 0.05, // Legacy field
+    materialCosts: {
+      // DTF Film pricing
+      filmCostPerM2: 50.0, // $50 per square meter
+      filmUnit: "m2",
+      
+      // Ink costs (per milliliter)
+      cyanInkCost: 0.08,
+      magentaInkCost: 0.08,
+      yellowInkCost: 0.08,
+      blackInkCost: 0.08,
+      whiteInkCost: 0.12, // White ink typically costs more
+      
+      // Ink consumption rate (realistic for DTF printing)
+      inkMlPerCm2At100: 0.0015, // 0.0015ml per cm² at 100% coverage
+      
+      // Powder cost
+      powderCostPerKg: 25.0, // $25 per kg for hot melt adhesive
+      
+      // Labor costs
+      setupCostPerJob: 5.0, // $5 fixed setup cost per job
+      processingCostPerHour: 30.0, // $30 per hour for processing
+      estimatedProcessingTimePerM2: 2.0, // 2 minutes per square meter
+    },
     spacing: 2,
     zoom: 100,
     algorithm: "bottom-left",
@@ -50,7 +74,32 @@ export default function DTFNesting() {
     materialCost: 0,
     wasteCost: 0,
     totalCost: 0,
-    savings: 0
+    savings: 0,
+    costBreakdown: {
+      filmCost: 0,
+      cyanInkCost: 0,
+      magentaInkCost: 0,
+      yellowInkCost: 0,
+      blackInkCost: 0,
+      whiteInkCost: 0,
+      totalInkCost: 0,
+      powderCost: 0,
+      setupCost: 0,
+      processingCost: 0,
+      materialCost: 0,
+      productionCost: 0,
+      totalCost: 0,
+      wasteFilmCost: 0,
+      wastePowderCost: 0,
+      totalWasteCost: 0
+    },
+    inkCoverage: {
+      cyan: 0,
+      magenta: 0,
+      yellow: 0,
+      black: 0,
+      white: 0
+    }
   });
 
   // Warnings state
@@ -209,34 +258,19 @@ export default function DTFNesting() {
       const endTime = performance.now();
       const executionTime = endTime - startTime;
 
-      // Calculate efficiency metrics for this result based on actual placements
-      const usedArea = placements.reduce((total, placement) => {
-        return total + (placement.width * placement.height);
-      }, 0);
-      
-      const canvasArea = canvasSettings.width * canvasSettings.height;
-      const wasteArea = Math.max(0, canvasArea - usedArea);
-      const utilization = canvasArea > 0 ? (usedArea / canvasArea) * 100 : 0;
-      
-      // Convert to cm² for cost calculations
-      const usedAreaCm2 = usedArea / 100;
-      const wasteAreaCm2 = wasteArea / 100;
-      const canvasAreaCm2 = canvasArea / 100;
-      
-      const materialCost = usedAreaCm2 * canvasSettings.materialCostPerCm2;
-      const wasteCost = wasteAreaCm2 * canvasSettings.materialCostPerCm2;
+      // Create a list of designs that correspond to actual placements for efficiency calculation
+      const placedDesigns = placements.map(placement => {
+        const originalDesign = designs.find(d => d.id === placement.designId);
+        return originalDesign ? {
+          ...originalDesign,
+          copies: 1, // Each placement represents one copy
+          width: placement.width,
+          height: placement.height
+        } : null;
+      }).filter(Boolean) as Design[];
 
-      const efficiency: EfficiencyMetrics = {
-        utilization,
-        usedArea,
-        wasteArea,
-        designCount: designs.length,
-        totalCopies: placements.length, // Number of actual placed instances
-        materialCost,
-        wasteCost,
-        totalCost: materialCost,
-        savings: materialCost - wasteCost
-      };
+      // Calculate comprehensive efficiency metrics using the new system
+      const efficiency = calculateEfficiency(placedDesigns, canvasSettings);
 
       // Mock warnings for now (proper calculation would be complex)
       const warnings: WarningsSummary = {

@@ -272,43 +272,137 @@ export default function PropertiesPanel({
         </div>
       </div>
       
-      {/* Cost Analysis */}
+      {/* Comprehensive Cost Analysis */}
       <div className="p-4 border-b border-border">
         <h3 className="text-sm font-medium mb-3 text-foreground">Cost Analysis</h3>
         
-        <div className="space-y-3">
-          <div className="flex justify-between items-center">
-            <span className="text-sm text-muted-foreground">Material Cost:</span>
-            <span className="text-sm font-medium text-foreground" data-testid="text-material-cost">
-              {formatCurrency(efficiencyMetrics.materialCost)}
-            </span>
-          </div>
-          <div className="flex justify-between items-center">
-            <span className="text-sm text-muted-foreground">Waste Cost:</span>
-            <span className="text-sm font-medium text-destructive" data-testid="text-waste-cost">
-              {formatCurrency(efficiencyMetrics.wasteCost)}
-            </span>
-          </div>
-          <Separator />
-          <div className="flex justify-between items-center">
-            <span className="text-sm font-medium text-foreground">Total Cost:</span>
-            <span className="text-lg font-semibold text-foreground" data-testid="text-total-cost">
-              {formatCurrency(efficiencyMetrics.totalCost)}
-            </span>
-          </div>
-          
-          {efficiencyMetrics.savings > 0 && (
-            <div className="bg-success/10 border border-success/20 rounded-lg p-3">
-              <div className="flex items-center gap-2 mb-1">
-                <PiggyBank className="w-4 h-4 text-success" />
-                <span className="text-sm font-medium text-success">Savings vs Manual</span>
+        <div className="space-y-4">
+          {/* Material Costs */}
+          <div className="space-y-2">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Material Costs</h4>
+            <div className="bg-muted/50 rounded-lg p-3 space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-muted-foreground">DTF Film:</span>
+                <span className="text-sm font-medium" data-testid="text-film-cost">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.filmCost || 0)}
+                </span>
               </div>
-              <div className="text-lg font-semibold text-success" data-testid="text-savings">
-                {formatCurrency(efficiencyMetrics.savings)} 
-                ({formatPercentage(efficiencyMetrics.savings / (efficiencyMetrics.totalCost + efficiencyMetrics.savings) * 100)})
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-muted-foreground">Powder:</span>
+                <span className="text-sm font-medium" data-testid="text-powder-cost">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.powderCost || 0)}
+                </span>
+              </div>
+              <Separator />
+              <div className="flex justify-between items-center">
+                <span className="text-sm font-medium text-foreground">Material Total:</span>
+                <span className="text-sm font-semibold" data-testid="text-material-subtotal">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.materialCost || 0)}
+                </span>
               </div>
             </div>
-          )}
+          </div>
+
+          {/* Ink Costs */}
+          <div className="space-y-2">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Ink Costs</h4>
+            <div className="bg-muted/50 rounded-lg p-3 space-y-2">
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Cyan:</span>
+                  <span data-testid="text-cyan-cost">{formatCurrency(efficiencyMetrics.costBreakdown?.cyanInkCost || 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Magenta:</span>
+                  <span data-testid="text-magenta-cost">{formatCurrency(efficiencyMetrics.costBreakdown?.magentaInkCost || 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Yellow:</span>
+                  <span data-testid="text-yellow-cost">{formatCurrency(efficiencyMetrics.costBreakdown?.yellowInkCost || 0)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Black:</span>
+                  <span data-testid="text-black-cost">{formatCurrency(efficiencyMetrics.costBreakdown?.blackInkCost || 0)}</span>
+                </div>
+              </div>
+              <Separator />
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-muted-foreground">White Base:</span>
+                <span className="text-sm font-medium" data-testid="text-white-cost">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.whiteInkCost || 0)}
+                </span>
+              </div>
+              <Separator />
+              <div className="flex justify-between items-center">
+                <span className="text-sm font-medium text-foreground">Ink Total:</span>
+                <span className="text-sm font-semibold" data-testid="text-ink-total">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.totalInkCost || 0)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Production Costs */}
+          <div className="space-y-2">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Production Costs</h4>
+            <div className="bg-muted/50 rounded-lg p-3 space-y-2">
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-muted-foreground">Setup:</span>
+                <span className="text-sm font-medium" data-testid="text-setup-cost">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.setupCost || 0)}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-sm text-muted-foreground">Processing:</span>
+                <span className="text-sm font-medium" data-testid="text-processing-cost">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.processingCost || 0)}
+                </span>
+              </div>
+              <Separator />
+              <div className="flex justify-between items-center">
+                <span className="text-sm font-medium text-foreground">Production Total:</span>
+                <span className="text-sm font-semibold" data-testid="text-production-total">
+                  {formatCurrency(efficiencyMetrics.costBreakdown?.productionCost || 0)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Total Cost & Waste */}
+          <div className="space-y-2">
+            <Separator />
+            <div className="flex justify-between items-center">
+              <span className="text-base font-medium text-foreground">Total Cost:</span>
+              <span className="text-lg font-bold text-foreground" data-testid="text-total-cost">
+                {formatCurrency(efficiencyMetrics.totalCost)}
+              </span>
+            </div>
+            
+            {efficiencyMetrics.costBreakdown?.totalWasteCost > 0 && (
+              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3">
+                <div className="flex items-center gap-2 mb-2">
+                  <AlertTriangle className="w-4 h-4 text-destructive" />
+                  <span className="text-sm font-medium text-destructive">Material Waste</span>
+                </div>
+                <div className="text-sm text-destructive" data-testid="text-waste-cost">
+                  {formatCurrency(efficiencyMetrics.costBreakdown.totalWasteCost)} in waste costs
+                </div>
+              </div>
+            )}
+            
+            {efficiencyMetrics.savings > 0 && (
+              <div className="bg-success/10 border border-success/20 rounded-lg p-3">
+                <div className="flex items-center gap-2 mb-1">
+                  <PiggyBank className="w-4 h-4 text-success" />
+                  <span className="text-sm font-medium text-success">Savings vs Manual</span>
+                </div>
+                <div className="text-lg font-semibold text-success" data-testid="text-savings">
+                  {formatCurrency(efficiencyMetrics.savings)} 
+                  ({formatPercentage(efficiencyMetrics.savings / (efficiencyMetrics.totalCost + efficiencyMetrics.savings) * 100)})
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       
