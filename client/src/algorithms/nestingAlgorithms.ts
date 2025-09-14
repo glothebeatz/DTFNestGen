@@ -17,7 +17,8 @@ export function bottomLeftFill(
   designs: Design[], 
   canvasWidth: number, 
   canvasHeight: number, 
-  spacing: number = 2
+  spacing: number = 2,
+  allowedRotations: number[] = [0, 90]
 ): DesignPlacement[] {
   const placements: DesignPlacement[] = [];
   const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
@@ -32,7 +33,8 @@ export function bottomLeftFill(
         placedRectangles,
         canvasWidth,
         canvasHeight,
-        spacing
+        spacing,
+        allowedRotations
       );
 
       if (bestPosition) {
@@ -67,13 +69,20 @@ function findBottomLeftPosition(
   placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
   canvasWidth: number,
   canvasHeight: number,
-  spacing: number
+  spacing: number,
+  allowedRotations: number[] = [0, 90]
 ): { x: number, y: number, width: number, height: number, rotation: number } | null {
   
-  const rotations = [
-    { width: design.width, height: design.height, rotation: 0 },
-    { width: design.height, height: design.width, rotation: 90 }
-  ];
+  const rotations = allowedRotations.map(rotation => {
+    // For 0° and 180°, use original dimensions
+    // For 90° and 270°, swap width and height
+    const isRotated = rotation === 90 || rotation === 270;
+    return {
+      width: isRotated ? design.height : design.width,
+      height: isRotated ? design.width : design.height,
+      rotation
+    };
+  });
 
   let bestPosition: { x: number, y: number, width: number, height: number, rotation: number } | null = null;
   let bestY = canvasHeight;
@@ -150,11 +159,12 @@ export function bestFitDecreasing(
   designs: Design[],
   canvasWidth: number,
   canvasHeight: number,
-  spacing: number = 2
+  spacing: number = 2,
+  allowedRotations: number[] = [0, 90]
 ): DesignPlacement[] {
   // For now, use bottom-left fill as implementation
   // TODO: Implement proper best-fit algorithm
-  return bottomLeftFill(designs, canvasWidth, canvasHeight, spacing);
+  return bottomLeftFill(designs, canvasWidth, canvasHeight, spacing, allowedRotations);
 }
 
 /**
@@ -165,9 +175,10 @@ export function firstFitDecreasing(
   designs: Design[],
   canvasWidth: number,
   canvasHeight: number,
-  spacing: number = 2
+  spacing: number = 2,
+  allowedRotations: number[] = [0, 90]
 ): DesignPlacement[] {
   // For now, use bottom-left fill as implementation
   // TODO: Implement proper first-fit algorithm
-  return bottomLeftFill(designs, canvasWidth, canvasHeight, spacing);
+  return bottomLeftFill(designs, canvasWidth, canvasHeight, spacing, allowedRotations);
 }

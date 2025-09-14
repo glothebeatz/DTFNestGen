@@ -3,27 +3,31 @@ import { Button } from "@/components/ui/button";
 import { ZoomIn, ZoomOut, Home, Maximize, FileText } from "lucide-react";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics } from "@/types/dtf";
 import type { Design } from "@shared/schema";
-import { bottomLeftFill } from "@/algorithms/nestingAlgorithms";
+import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
 import { calculateEfficiency, mmToPixels, pixelsToMm } from "@/algorithms/geometryUtils";
 
 interface CanvasProps {
   settings: CanvasSettings;
   designs: Design[];
+  placedInstances?: DesignPlacement[];
   selectedDesignId: string | null;
   onDesignSelect: (id: string | null) => void;
   onDesignPlacementChange: (designId: string, placement: Partial<DesignPlacement>) => void;
   onEfficiencyUpdate: (metrics: EfficiencyMetrics) => void;
   onSettingsChange: (updates: Partial<CanvasSettings>) => void;
+  onAutoNest?: () => void;
 }
 
 export default function Canvas({ 
   settings, 
   designs, 
+  placedInstances = [],
   selectedDesignId, 
   onDesignSelect,
   onDesignPlacementChange,
   onEfficiencyUpdate,
-  onSettingsChange
+  onSettingsChange,
+  onAutoNest
 }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -52,17 +56,40 @@ export default function Canvas({
     // Draw grid
     drawGrid(ctx, canvas.width, canvas.height);
 
-    // Draw designs
-    designs.forEach(design => drawDesign(ctx, design));
+    // Draw designs or placed instances
+    if (placedInstances.length > 0) {
+      // Render placed instances when auto-nesting has been performed
+      placedInstances.forEach(instance => {
+        const design = designs.find(d => d.id === instance.designId);
+        if (design) {
+          drawPlacedInstance(ctx, design, instance);
+        }
+      });
+    } else {
+      // Render original designs in their default positions
+      designs.forEach(design => drawDesign(ctx, design));
+    }
 
     // Highlight selected design
     if (selectedDesignId) {
-      const selectedDesign = designs.find(d => d.id === selectedDesignId);
-      if (selectedDesign) {
-        highlightDesign(ctx, selectedDesign);
+      if (placedInstances.length > 0) {
+        // Highlight placed instances
+        const selectedInstances = placedInstances.filter(i => i.designId === selectedDesignId);
+        selectedInstances.forEach(instance => {
+          const design = designs.find(d => d.id === instance.designId);
+          if (design) {
+            highlightPlacedInstance(ctx, design, instance);
+          }
+        });
+      } else {
+        // Highlight original design
+        const selectedDesign = designs.find(d => d.id === selectedDesignId);
+        if (selectedDesign) {
+          highlightDesign(ctx, selectedDesign);
+        }
       }
     }
-  }, [canvasPixelWidth, canvasPixelHeight, designs, selectedDesignId, settings.zoom]);
+  }, [canvasPixelWidth, canvasPixelHeight, designs, placedInstances, selectedDesignId, settings.zoom]);
 
   const drawGrid = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
     const gridSize = mmToPixels(10, settings.zoom); // 10mm grid
@@ -92,30 +119,68 @@ export default function Canvas({
     const y = mmToPixels(design.y, settings.zoom);
     const width = mmToPixels(design.width, settings.zoom);
     const height = mmToPixels(design.height, settings.zoom);
+    const rotation = design.rotation || 0;
+
+    // Save the current context state
+    ctx.save();
+
+    // Calculate center point for rotation
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+
+    // Apply rotation if needed
+    if (rotation !== 0) {
+      ctx.translate(centerX, centerY);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-centerX, -centerY);
+    }
+
+    // For 90° or 270° rotations, we need to adjust the drawing position
+    // since the effective width/height swap
+    let drawX = x;
+    let drawY = y;
+    let drawWidth = width;
+    let drawHeight = height;
+
+    if (rotation === 90 || rotation === 270) {
+      // Swap dimensions and adjust position to keep centered
+      drawWidth = height;
+      drawHeight = width;
+      drawX = centerX - drawWidth / 2;
+      drawY = centerY - drawHeight / 2;
+    }
 
     // Design background
     ctx.fillStyle = design.id === selectedDesignId ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
-    ctx.fillRect(x, y, width, height);
+    ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
 
     // Border
     ctx.strokeStyle = '#3b82f6';
     ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, width, height);
+    ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
 
     // Design name
     ctx.fillStyle = 'white';
     ctx.font = '12px Inter';
     ctx.textAlign = 'center';
-    ctx.fillText(design.name, x + width / 2, y + height / 2);
+    ctx.fillText(design.name, centerX, centerY + 4);
 
-    // Copies indicator
+    // Copies indicator (always draw at top-right, accounting for rotation)
     if (design.copies > 1) {
       ctx.fillStyle = '#10b981';
-      ctx.fillRect(x + width - 20, y, 20, 16);
+      const indicatorWidth = 20;
+      const indicatorHeight = 16;
+      const indicatorX = drawX + drawWidth - indicatorWidth;
+      const indicatorY = drawY;
+      
+      ctx.fillRect(indicatorX, indicatorY, indicatorWidth, indicatorHeight);
       ctx.fillStyle = 'white';
       ctx.font = '10px Inter';
-      ctx.fillText(`${design.copies}x`, x + width - 10, y + 12);
+      ctx.fillText(`${design.copies}x`, indicatorX + indicatorWidth / 2, indicatorY + indicatorHeight / 2 + 3);
     }
+
+    // Restore the context state
+    ctx.restore();
   };
 
   const highlightDesign = (ctx: CanvasRenderingContext2D, design: Design) => {
@@ -123,33 +188,117 @@ export default function Canvas({
     const y = mmToPixels(design.y, settings.zoom);
     const width = mmToPixels(design.width, settings.zoom);
     const height = mmToPixels(design.height, settings.zoom);
+    const rotation = design.rotation || 0;
+
+    // Save the current context state
+    ctx.save();
+
+    // Calculate center point for rotation
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+
+    // Apply rotation if needed
+    if (rotation !== 0) {
+      ctx.translate(centerX, centerY);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-centerX, -centerY);
+    }
+
+    // For 90° or 270° rotations, we need to adjust the drawing position
+    let drawX = x;
+    let drawY = y;
+    let drawWidth = width;
+    let drawHeight = height;
+
+    if (rotation === 90 || rotation === 270) {
+      // Swap dimensions and adjust position to keep centered
+      drawWidth = height;
+      drawHeight = width;
+      drawX = centerX - drawWidth / 2;
+      drawY = centerY - drawHeight / 2;
+    }
 
     // Selection border
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 3;
-    ctx.strokeRect(x - 2, y - 2, width + 4, height + 4);
+    ctx.strokeRect(drawX - 2, drawY - 2, drawWidth + 4, drawHeight + 4);
 
     // Resize handles
     const handleSize = 8;
     ctx.fillStyle = '#f59e0b';
     
     // Corner handles
-    ctx.fillRect(x - handleSize/2, y - handleSize/2, handleSize, handleSize);
-    ctx.fillRect(x + width - handleSize/2, y - handleSize/2, handleSize, handleSize);
-    ctx.fillRect(x - handleSize/2, y + height - handleSize/2, handleSize, handleSize);
-    ctx.fillRect(x + width - handleSize/2, y + height - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
+
+    // Restore the context state
+    ctx.restore();
   };
 
   const getDesignAtPoint = (x: number, y: number): Design | null => {
     const mmX = pixelsToMm(x, settings.zoom);
     const mmY = pixelsToMm(y, settings.zoom);
 
-    // Check designs in reverse order (top to bottom)
-    for (let i = designs.length - 1; i >= 0; i--) {
-      const design = designs[i];
-      if (mmX >= design.x && mmX <= design.x + design.width &&
-          mmY >= design.y && mmY <= design.y + design.height) {
-        return design;
+    if (placedInstances.length > 0) {
+      // Check placed instances in reverse order (top to bottom)
+      for (let i = placedInstances.length - 1; i >= 0; i--) {
+        const instance = placedInstances[i];
+        const design = designs.find(d => d.id === instance.designId);
+        if (!design) continue;
+        
+        const rotation = instance.rotation || 0;
+        
+        // For rotated instances, we need to check against the effective bounding box
+        let instanceWidth = instance.width;
+        let instanceHeight = instance.height;
+        let instanceX = instance.x;
+        let instanceY = instance.y;
+        
+        if (rotation === 90 || rotation === 270) {
+          // For 90° or 270° rotations, dimensions are swapped
+          instanceWidth = instance.height;
+          instanceHeight = instance.width;
+          // Adjust position to account for the rotation center
+          const centerX = instance.x + instance.width / 2;
+          const centerY = instance.y + instance.height / 2;
+          instanceX = centerX - instanceWidth / 2;
+          instanceY = centerY - instanceHeight / 2;
+        }
+        
+        if (mmX >= instanceX && mmX <= instanceX + instanceWidth &&
+            mmY >= instanceY && mmY <= instanceY + instanceHeight) {
+          return design;
+        }
+      }
+    } else {
+      // Check original designs in reverse order (top to bottom)
+      for (let i = designs.length - 1; i >= 0; i--) {
+        const design = designs[i];
+        const rotation = design.rotation || 0;
+        
+        // For rotated designs, we need to check against the effective bounding box
+        let designWidth = design.width;
+        let designHeight = design.height;
+        let designX = design.x;
+        let designY = design.y;
+        
+        if (rotation === 90 || rotation === 270) {
+          // For 90° or 270° rotations, dimensions are swapped
+          designWidth = design.height;
+          designHeight = design.width;
+          // Adjust position to account for the rotation center
+          const centerX = design.x + design.width / 2;
+          const centerY = design.y + design.height / 2;
+          designX = centerX - designWidth / 2;
+          designY = centerY - designHeight / 2;
+        }
+        
+        if (mmX >= designX && mmX <= designX + designWidth &&
+            mmY >= designY && mmY <= designY + designHeight) {
+          return design;
+        }
       }
     }
     return null;
@@ -210,7 +359,28 @@ export default function Canvas({
   };
 
   const handleAutoNest = () => {
-    const placements = bottomLeftFill(designs, settings.width, settings.height, settings.spacing);
+    // Call parent's onAutoNest if provided, otherwise use internal algorithm
+    if (onAutoNest) {
+      onAutoNest();
+      return;
+    }
+
+    // Select algorithm based on settings
+    let algorithmFn;
+    switch (settings.algorithm) {
+      case "best-fit":
+        algorithmFn = bestFitDecreasing;
+        break;
+      case "first-fit":
+        algorithmFn = firstFitDecreasing;
+        break;
+      case "bottom-left":
+      default:
+        algorithmFn = bottomLeftFill;
+        break;
+    }
+
+    const placements = algorithmFn(designs, settings.width, settings.height, settings.spacing, settings.rotationAngles);
     placements.forEach(placement => {
       onDesignPlacementChange(placement.designId, placement);
     });
@@ -252,11 +422,148 @@ export default function Canvas({
     onSettingsChange({ zoom: 100 });
   };
 
+  const drawPlacedInstance = (ctx: CanvasRenderingContext2D, design: Design, instance: DesignPlacement) => {
+    const x = mmToPixels(instance.x, settings.zoom);
+    const y = mmToPixels(instance.y, settings.zoom);
+    const width = mmToPixels(instance.width, settings.zoom);
+    const height = mmToPixels(instance.height, settings.zoom);
+    const rotation = instance.rotation || 0;
+
+    // Save the current context state
+    ctx.save();
+
+    // Calculate center point for rotation
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+
+    // Apply rotation if needed
+    if (rotation !== 0) {
+      ctx.translate(centerX, centerY);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-centerX, -centerY);
+    }
+
+    // For 90° or 270° rotations, we need to adjust the drawing position
+    let drawX = x;
+    let drawY = y;
+    let drawWidth = width;
+    let drawHeight = height;
+
+    if (rotation === 90 || rotation === 270) {
+      // Swap dimensions and adjust position to keep centered
+      drawWidth = height;
+      drawHeight = width;
+      drawX = centerX - drawWidth / 2;
+      drawY = centerY - drawHeight / 2;
+    }
+
+    // Design background
+    ctx.fillStyle = design.id === selectedDesignId ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
+    ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+
+    // Border
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
+
+    // Design name
+    ctx.fillStyle = 'white';
+    ctx.font = '12px Inter';
+    ctx.textAlign = 'center';
+    ctx.fillText(design.name, centerX, centerY + 4);
+
+    // Instance indicator (show instance number)
+    const instanceIndex = placedInstances.filter(p => p.designId === design.id).indexOf(instance) + 1;
+    if (placedInstances.filter(p => p.designId === design.id).length > 1) {
+      ctx.fillStyle = '#10b981';
+      const indicatorWidth = 20;
+      const indicatorHeight = 16;
+      const indicatorX = drawX + drawWidth - indicatorWidth;
+      const indicatorY = drawY;
+      
+      ctx.fillRect(indicatorX, indicatorY, indicatorWidth, indicatorHeight);
+      ctx.fillStyle = 'white';
+      ctx.font = '10px Inter';
+      ctx.fillText(`${instanceIndex}`, indicatorX + indicatorWidth / 2, indicatorY + indicatorHeight / 2 + 3);
+    }
+
+    // Restore the context state
+    ctx.restore();
+  };
+
+  const highlightPlacedInstance = (ctx: CanvasRenderingContext2D, design: Design, instance: DesignPlacement) => {
+    const x = mmToPixels(instance.x, settings.zoom);
+    const y = mmToPixels(instance.y, settings.zoom);
+    const width = mmToPixels(instance.width, settings.zoom);
+    const height = mmToPixels(instance.height, settings.zoom);
+    const rotation = instance.rotation || 0;
+
+    // Save the current context state
+    ctx.save();
+
+    // Calculate center point for rotation
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+
+    // Apply rotation if needed
+    if (rotation !== 0) {
+      ctx.translate(centerX, centerY);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-centerX, -centerY);
+    }
+
+    // For 90° or 270° rotations, we need to adjust the drawing position
+    let drawX = x;
+    let drawY = y;
+    let drawWidth = width;
+    let drawHeight = height;
+
+    if (rotation === 90 || rotation === 270) {
+      // Swap dimensions and adjust position to keep centered
+      drawWidth = height;
+      drawHeight = width;
+      drawX = centerX - drawWidth / 2;
+      drawY = centerY - drawHeight / 2;
+    }
+
+    // Selection border
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(drawX - 2, drawY - 2, drawWidth + 4, drawHeight + 4);
+
+    // Resize handles
+    const handleSize = 8;
+    ctx.fillStyle = '#f59e0b';
+    
+    // Corner handles
+    ctx.fillRect(drawX - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
+
+    // Restore the context state
+    ctx.restore();
+  };
+
   // Update efficiency metrics
   useEffect(() => {
-    const metrics = calculateEfficiency(designs, settings);
+    const effectiveDesigns = placedInstances.length > 0 
+      ? placedInstances.map(instance => {
+          const design = designs.find(d => d.id === instance.designId);
+          return design ? {
+            ...design,
+            x: instance.x,
+            y: instance.y,
+            width: instance.width,
+            height: instance.height,
+            rotation: instance.rotation
+          } : null;
+        }).filter(Boolean) as Design[]
+      : designs;
+    
+    const metrics = calculateEfficiency(effectiveDesigns, settings);
     onEfficiencyUpdate(metrics);
-  }, [designs, settings, onEfficiencyUpdate]);
+  }, [designs, placedInstances, settings, onEfficiencyUpdate]);
 
   // Redraw canvas when settings or designs change
   useEffect(() => {

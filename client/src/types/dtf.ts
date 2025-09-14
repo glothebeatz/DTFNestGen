@@ -5,6 +5,9 @@ export interface CanvasSettings {
   materialCostPerCm2: number;
   spacing: number;
   zoom: number;
+  algorithm: "bottom-left" | "best-fit" | "first-fit";
+  allowRotation: boolean;
+  rotationAngles: number[];
 }
 
 export interface DesignPlacement {

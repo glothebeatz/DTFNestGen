@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Moon, Sun, Plus, Save } from "lucide-react";
 import type { Project, Design } from "@shared/schema";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics } from "@/types/dtf";
+import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
 
 export default function DTFNesting() {
   const { toast } = useToast();
@@ -25,12 +26,18 @@ export default function DTFNesting() {
     unit: "mm",
     materialCostPerCm2: 0.05,
     spacing: 2,
-    zoom: 100
+    zoom: 100,
+    algorithm: "bottom-left",
+    allowRotation: true,
+    rotationAngles: [0, 90]
   });
 
   // Current project state
   const [currentProject, setCurrentProject] = useState<Project | null>(null);
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null);
+  
+  // Track placed instances separately from designs
+  const [placedInstances, setPlacedInstances] = useState<DesignPlacement[]>([]);
 
   // Efficiency metrics state
   const [efficiencyMetrics, setEfficiencyMetrics] = useState<EfficiencyMetrics>({
@@ -95,7 +102,61 @@ export default function DTFNesting() {
   };
 
   const handleDesignPlacementChange = (designId: string, placement: Partial<DesignPlacement>) => {
-    // This will be handled by the Canvas component
+    if (!currentProject?.id) return;
+    
+    // Update placed instances if they exist
+    setPlacedInstances(prev => 
+      prev.map(instance => 
+        instance.designId === designId 
+          ? { ...instance, ...placement }
+          : instance
+      )
+    );
+    
+    // Also update the design in the query cache for designs without instances
+    queryClient.setQueryData(['/api/projects', currentProject.id, 'designs'], (oldDesigns: Design[] = []) => {
+      return oldDesigns.map(design => 
+        design.id === designId 
+          ? { ...design, ...placement }
+          : design
+      );
+    });
+  };
+
+  const handleAutoNest = () => {
+    if (!currentProject?.id || designs.length === 0) return;
+    
+    // Select algorithm based on settings
+    let algorithmFn;
+    switch (canvasSettings.algorithm) {
+      case "best-fit":
+        algorithmFn = bestFitDecreasing;
+        break;
+      case "first-fit":
+        algorithmFn = firstFitDecreasing;
+        break;
+      case "bottom-left":
+      default:
+        algorithmFn = bottomLeftFill;
+        break;
+    }
+
+    // Run the nesting algorithm
+    const placements = algorithmFn(
+      designs, 
+      canvasSettings.width, 
+      canvasSettings.height, 
+      canvasSettings.spacing,
+      canvasSettings.rotationAngles
+    );
+
+    // Store all placements as placed instances
+    setPlacedInstances(placements);
+
+    toast({
+      title: "Auto Nest Complete",
+      description: `Placed ${placements.length} design instances using ${canvasSettings.algorithm} algorithm.`,
+    });
   };
 
   return (
@@ -137,6 +198,7 @@ export default function DTFNesting() {
         <CanvasControls 
           settings={canvasSettings}
           onChange={handleCanvasSettingsChange}
+          onAutoNest={handleAutoNest}
         />
 
         {/* Design Library */}
@@ -153,6 +215,7 @@ export default function DTFNesting() {
         <Canvas
           settings={canvasSettings}
           designs={designs}
+          placedInstances={placedInstances}
           selectedDesignId={selectedDesignId}
           onDesignSelect={setSelectedDesignId}
           onDesignPlacementChange={handleDesignPlacementChange}

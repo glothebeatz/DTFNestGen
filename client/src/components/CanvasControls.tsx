@@ -8,6 +8,7 @@ import type { CanvasSettings } from "@/types/dtf";
 interface CanvasControlsProps {
   settings: CanvasSettings;
   onChange: (updates: Partial<CanvasSettings>) => void;
+  onAutoNest: () => void;
 }
 
 const PRESET_SIZES = {
@@ -24,7 +25,7 @@ const ALGORITHMS = [
   { value: "first-fit", label: "First Fit Decreasing" }
 ];
 
-export default function CanvasControls({ settings, onChange }: CanvasControlsProps) {
+export default function CanvasControls({ settings, onChange, onAutoNest }: CanvasControlsProps) {
   const handleUnitToggle = () => {
     const newUnit = settings.unit === "mm" ? "in" : "mm";
     const conversionFactor = newUnit === "in" ? 1 / 25.4 : 25.4;
@@ -70,6 +71,25 @@ export default function CanvasControls({ settings, onChange }: CanvasControlsPro
     const numValue = parseFloat(value);
     if (!isNaN(numValue) && numValue >= 0) {
       onChange({ materialCostPerCm2: numValue });
+    }
+  };
+
+  const handleAlgorithmChange = (algorithm: string) => {
+    onChange({ algorithm: algorithm as "bottom-left" | "best-fit" | "first-fit" });
+  };
+
+  const handleRotationToggle = (rotation: number) => {
+    const currentAngles = settings.rotationAngles;
+    const hasRotation = currentAngles.includes(rotation);
+    
+    if (hasRotation) {
+      // Remove rotation if it exists (but keep at least one)
+      if (currentAngles.length > 1) {
+        onChange({ rotationAngles: currentAngles.filter(angle => angle !== rotation) });
+      }
+    } else {
+      // Add rotation if it doesn't exist
+      onChange({ rotationAngles: [...currentAngles, rotation].sort() });
     }
   };
 
@@ -176,7 +196,7 @@ export default function CanvasControls({ settings, onChange }: CanvasControlsPro
         {/* Algorithm Selection */}
         <div className="mb-3">
           <Label className="text-xs text-muted-foreground mb-1 block">Algorithm</Label>
-          <Select data-testid="select-algorithm">
+          <Select value={settings.algorithm} onValueChange={handleAlgorithmChange} data-testid="select-algorithm">
             <SelectTrigger className="w-full h-8 text-sm">
               <SelectValue placeholder="Bottom-Left Fill" />
             </SelectTrigger>
@@ -215,9 +235,10 @@ export default function CanvasControls({ settings, onChange }: CanvasControlsPro
             {[0, 90, 180, 270].map((rotation) => (
               <Button
                 key={rotation}
-                variant={rotation === 0 ? "default" : "outline"}
+                variant={settings.rotationAngles.includes(rotation) ? "default" : "outline"}
                 size="sm"
                 className="flex-1 h-7 text-xs"
+                onClick={() => handleRotationToggle(rotation)}
                 data-testid={`button-rotation-${rotation}`}
               >
                 {rotation}°
@@ -229,6 +250,7 @@ export default function CanvasControls({ settings, onChange }: CanvasControlsPro
         {/* Auto Nest Button */}
         <Button 
           className="w-full bg-secondary hover:bg-secondary/90 text-secondary-foreground"
+          onClick={onAutoNest}
           data-testid="button-auto-nest"
         >
           <Wand2 className="w-4 h-4 mr-2" />
