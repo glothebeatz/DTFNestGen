@@ -62,7 +62,7 @@ export default function CanvasControls({ settings, onChange, onAutoNest }: Canva
 
   const handleSpacingChange = (value: string) => {
     const numValue = parseFloat(value);
-    if (!isNaN(numValue) && numValue >= 0) {
+    if (!isNaN(numValue) && numValue >= 0 && numValue <= 10) {
       onChange({ spacing: numValue });
     }
   };
