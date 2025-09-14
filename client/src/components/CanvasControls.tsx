@@ -1,0 +1,236 @@
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Wand2 } from "lucide-react";
+import type { CanvasSettings } from "@/types/dtf";
+
+interface CanvasControlsProps {
+  settings: CanvasSettings;
+  onChange: (updates: Partial<CanvasSettings>) => void;
+}
+
+const PRESET_SIZES = {
+  "custom": { width: 0, height: 0, label: "Custom" },
+  "a4": { width: 210, height: 297, label: "A4 (210×297mm)" },
+  "a3": { width: 297, height: 420, label: "A3 (297×420mm)" },
+  "24x36": { width: 609.6, height: 914.4, label: '24"×36"' },
+  "12x18": { width: 304.8, height: 457.2, label: '12"×18"' }
+};
+
+const ALGORITHMS = [
+  { value: "bottom-left", label: "Bottom-Left Fill" },
+  { value: "best-fit", label: "Best Fit Decreasing" },
+  { value: "first-fit", label: "First Fit Decreasing" }
+];
+
+export default function CanvasControls({ settings, onChange }: CanvasControlsProps) {
+  const handleUnitToggle = () => {
+    const newUnit = settings.unit === "mm" ? "in" : "mm";
+    const conversionFactor = newUnit === "in" ? 1 / 25.4 : 25.4;
+    
+    onChange({
+      unit: newUnit,
+      width: Math.round(settings.width * conversionFactor * 100) / 100,
+      height: Math.round(settings.height * conversionFactor * 100) / 100
+    });
+  };
+
+  const handlePresetChange = (preset: string) => {
+    if (preset === "custom") return;
+    
+    const size = PRESET_SIZES[preset as keyof typeof PRESET_SIZES];
+    if (size) {
+      onChange({ 
+        width: size.width, 
+        height: size.height 
+      });
+    }
+  };
+
+  const handleDimensionChange = (dimension: 'width' | 'height', value: string) => {
+    const numValue = parseFloat(value);
+    if (!isNaN(numValue) && numValue > 0) {
+      onChange({ [dimension]: numValue });
+    }
+  };
+
+  const handleSpacingChange = (value: string) => {
+    const numValue = parseFloat(value);
+    if (!isNaN(numValue) && numValue >= 0) {
+      onChange({ spacing: numValue });
+    }
+  };
+
+  const handleMaterialCostChange = (value: string) => {
+    const numValue = parseFloat(value);
+    if (!isNaN(numValue) && numValue >= 0) {
+      onChange({ materialCostPerCm2: numValue });
+    }
+  };
+
+  return (
+    <div className="border-b border-border">
+      {/* Canvas Settings */}
+      <div className="p-4 border-b border-border">
+        <h3 className="text-sm font-medium mb-3 text-foreground">Canvas Settings</h3>
+        
+        {/* Units Toggle */}
+        <div className="flex bg-muted rounded-md p-1 mb-3">
+          <Button
+            variant={settings.unit === "mm" ? "default" : "ghost"}
+            size="sm"
+            className="flex-1 h-8 text-xs"
+            onClick={() => settings.unit !== "mm" && handleUnitToggle()}
+            data-testid="button-unit-mm"
+          >
+            mm
+          </Button>
+          <Button
+            variant={settings.unit === "in" ? "default" : "ghost"}
+            size="sm"
+            className="flex-1 h-8 text-xs"
+            onClick={() => settings.unit !== "in" && handleUnitToggle()}
+            data-testid="button-unit-in"
+          >
+            in
+          </Button>
+        </div>
+        
+        {/* Preset Sizes */}
+        <div className="mb-3">
+          <Label className="text-xs text-muted-foreground mb-1 block">Presets</Label>
+          <Select onValueChange={handlePresetChange} data-testid="select-preset">
+            <SelectTrigger className="w-full h-8 text-sm">
+              <SelectValue placeholder="Custom" />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(PRESET_SIZES).map(([key, size]) => (
+                <SelectItem key={key} value={key}>
+                  {size.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        
+        {/* Canvas Dimensions */}
+        <div className="grid grid-cols-2 gap-2 mb-3">
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">Width</Label>
+            <div className="relative">
+              <Input
+                type="number"
+                value={settings.width}
+                onChange={(e) => handleDimensionChange('width', e.target.value)}
+                className="h-8 pr-8 text-sm"
+                data-testid="input-canvas-width"
+              />
+              <span className="absolute right-3 top-2 text-xs text-muted-foreground">
+                {settings.unit}
+              </span>
+            </div>
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">Height</Label>
+            <div className="relative">
+              <Input
+                type="number"
+                value={settings.height}
+                onChange={(e) => handleDimensionChange('height', e.target.value)}
+                className="h-8 pr-8 text-sm"
+                data-testid="input-canvas-height"
+              />
+              <span className="absolute right-3 top-2 text-xs text-muted-foreground">
+                {settings.unit}
+              </span>
+            </div>
+          </div>
+        </div>
+        
+        {/* Material Cost */}
+        <div>
+          <Label className="text-xs text-muted-foreground mb-1 block">Cost per cm²</Label>
+          <div className="relative">
+            <span className="absolute left-3 top-2 text-xs text-muted-foreground">$</span>
+            <Input
+              type="number"
+              step="0.01"
+              value={settings.materialCostPerCm2}
+              onChange={(e) => handleMaterialCostChange(e.target.value)}
+              className="h-8 pl-6 text-sm"
+              data-testid="input-material-cost"
+            />
+          </div>
+        </div>
+      </div>
+      
+      {/* Nesting Controls */}
+      <div className="p-4">
+        <h3 className="text-sm font-medium mb-3 text-foreground">Nesting Options</h3>
+        
+        {/* Algorithm Selection */}
+        <div className="mb-3">
+          <Label className="text-xs text-muted-foreground mb-1 block">Algorithm</Label>
+          <Select data-testid="select-algorithm">
+            <SelectTrigger className="w-full h-8 text-sm">
+              <SelectValue placeholder="Bottom-Left Fill" />
+            </SelectTrigger>
+            <SelectContent>
+              {ALGORITHMS.map((algorithm) => (
+                <SelectItem key={algorithm.value} value={algorithm.value}>
+                  {algorithm.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        
+        {/* Spacing Control */}
+        <div className="mb-3">
+          <Label className="text-xs text-muted-foreground mb-1 block">Spacing</Label>
+          <div className="relative">
+            <Input
+              type="number"
+              min="0"
+              max="10"
+              step="0.1"
+              value={settings.spacing}
+              onChange={(e) => handleSpacingChange(e.target.value)}
+              className="h-8 pr-8 text-sm"
+              data-testid="input-spacing"
+            />
+            <span className="absolute right-3 top-2 text-xs text-muted-foreground">mm</span>
+          </div>
+        </div>
+        
+        {/* Rotation Options */}
+        <div className="mb-4">
+          <Label className="text-xs text-muted-foreground mb-2 block">Rotation</Label>
+          <div className="flex gap-1">
+            {[0, 90, 180, 270].map((rotation) => (
+              <Button
+                key={rotation}
+                variant={rotation === 0 ? "default" : "outline"}
+                size="sm"
+                className="flex-1 h-7 text-xs"
+                data-testid={`button-rotation-${rotation}`}
+              >
+                {rotation}°
+              </Button>
+            ))}
+          </div>
+        </div>
+        
+        {/* Auto Nest Button */}
+        <Button 
+          className="w-full bg-secondary hover:bg-secondary/90 text-secondary-foreground"
+          data-testid="button-auto-nest"
+        >
+          <Wand2 className="w-4 h-4 mr-2" />
+          Auto Nest
+        </Button>
+      </div>
+    </div>
+  );
+}

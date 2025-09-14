@@ -1,0 +1,351 @@
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Image, Minus, Plus, RotateCw, Trash2, PiggyBank } from "lucide-react";
+import type { Design } from "@shared/schema";
+import type { EfficiencyMetrics } from "@/types/dtf";
+
+interface PropertiesPanelProps {
+  selectedDesign: Design | undefined;
+  efficiencyMetrics: EfficiencyMetrics;
+  onDesignUpdate: (designId: string, updates: Partial<Design>) => void;
+}
+
+export default function PropertiesPanel({ 
+  selectedDesign, 
+  efficiencyMetrics, 
+  onDesignUpdate 
+}: PropertiesPanelProps) {
+  
+  const handlePositionChange = (axis: 'x' | 'y', value: string) => {
+    if (!selectedDesign) return;
+    const numValue = parseFloat(value);
+    if (!isNaN(numValue) && numValue >= 0) {
+      onDesignUpdate(selectedDesign.id, { [axis]: numValue });
+    }
+  };
+
+  const handleSizeChange = (dimension: 'width' | 'height', value: string) => {
+    if (!selectedDesign) return;
+    const numValue = parseFloat(value);
+    if (!isNaN(numValue) && numValue > 0) {
+      onDesignUpdate(selectedDesign.id, { [dimension]: numValue });
+    }
+  };
+
+  const handleRotation = (rotation: number) => {
+    if (!selectedDesign) return;
+    onDesignUpdate(selectedDesign.id, { rotation });
+  };
+
+  const handleCopiesChange = (change: number) => {
+    if (!selectedDesign) return;
+    const newCopies = Math.max(1, selectedDesign.copies + change);
+    onDesignUpdate(selectedDesign.id, { copies: newCopies });
+  };
+
+  const handleCopiesInput = (value: string) => {
+    if (!selectedDesign) return;
+    const numValue = parseInt(value);
+    if (!isNaN(numValue) && numValue >= 1 && numValue <= 100) {
+      onDesignUpdate(selectedDesign.id, { copies: numValue });
+    }
+  };
+
+  const getFileSize = (design: Design | undefined) => {
+    if (!design?.fileData) return "0 KB";
+    // Estimate file size from base64 data
+    const sizeInBytes = Math.round((design.fileData.length * 3) / 4);
+    if (sizeInBytes < 1024) return `${sizeInBytes} B`;
+    if (sizeInBytes < 1024 * 1024) return `${Math.round(sizeInBytes / 1024)} KB`;
+    return `${Math.round(sizeInBytes / (1024 * 1024))} MB`;
+  };
+
+  const formatCurrency = (value: number) => {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD'
+    }).format(value);
+  };
+
+  const formatPercentage = (value: number) => {
+    return `${Math.round(value * 10) / 10}%`;
+  };
+
+  return (
+    <div className="w-80 bg-card border-l border-border flex flex-col">
+      {/* Properties Header */}
+      <div className="p-4 border-b border-border">
+        <h2 className="text-lg font-semibold text-foreground">Properties</h2>
+      </div>
+      
+      {/* Selected Design Properties */}
+      <div className="p-4 border-b border-border">
+        <h3 className="text-sm font-medium mb-3 text-foreground">Selected Design</h3>
+        
+        {selectedDesign ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 bg-primary/20 rounded-lg border border-primary/30 flex items-center justify-center">
+                <Image className="w-6 h-6 text-primary" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-medium text-foreground" title={selectedDesign.name}>
+                  {selectedDesign.name}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {getFileSize(selectedDesign)}
+                </p>
+              </div>
+            </div>
+            
+            {/* Position Controls */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1 block">X Position</Label>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    value={selectedDesign.x}
+                    onChange={(e) => handlePositionChange('x', e.target.value)}
+                    className="h-8 pr-8 text-sm"
+                    data-testid="input-design-x"
+                  />
+                  <span className="absolute right-3 top-2 text-xs text-muted-foreground">mm</span>
+                </div>
+              </div>
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1 block">Y Position</Label>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    value={selectedDesign.y}
+                    onChange={(e) => handlePositionChange('y', e.target.value)}
+                    className="h-8 pr-8 text-sm"
+                    data-testid="input-design-y"
+                  />
+                  <span className="absolute right-3 top-2 text-xs text-muted-foreground">mm</span>
+                </div>
+              </div>
+            </div>
+            
+            {/* Size Controls */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1 block">Width</Label>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    value={selectedDesign.width}
+                    onChange={(e) => handleSizeChange('width', e.target.value)}
+                    className="h-8 pr-8 text-sm"
+                    data-testid="input-design-width"
+                  />
+                  <span className="absolute right-3 top-2 text-xs text-muted-foreground">mm</span>
+                </div>
+              </div>
+              <div>
+                <Label className="text-xs text-muted-foreground mb-1 block">Height</Label>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    value={selectedDesign.height}
+                    onChange={(e) => handleSizeChange('height', e.target.value)}
+                    className="h-8 pr-8 text-sm"
+                    data-testid="input-design-height"
+                  />
+                  <span className="absolute right-3 top-2 text-xs text-muted-foreground">mm</span>
+                </div>
+              </div>
+            </div>
+            
+            {/* Rotation */}
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Rotation</Label>
+              <div className="flex gap-1">
+                {[0, 90, 180, 270].map((rotation) => (
+                  <Button
+                    key={rotation}
+                    variant={selectedDesign.rotation === rotation ? "default" : "outline"}
+                    size="sm"
+                    className="flex-1 h-7 text-xs"
+                    onClick={() => handleRotation(rotation)}
+                    data-testid={`button-design-rotation-${rotation}`}
+                  >
+                    {rotation}°
+                  </Button>
+                ))}
+              </div>
+            </div>
+            
+            {/* Copies */}
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Copies</Label>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="w-8 h-8"
+                  onClick={() => handleCopiesChange(-1)}
+                  disabled={selectedDesign.copies <= 1}
+                  data-testid="button-decrement-copies"
+                >
+                  <Minus className="w-3 h-3" />
+                </Button>
+                <Input
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={selectedDesign.copies}
+                  onChange={(e) => handleCopiesInput(e.target.value)}
+                  className="flex-1 h-8 text-center text-sm"
+                  data-testid="input-design-copies"
+                />
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="w-8 h-8"
+                  onClick={() => handleCopiesChange(1)}
+                  disabled={selectedDesign.copies >= 100}
+                  data-testid="button-increment-copies"
+                >
+                  <Plus className="w-3 h-3" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="text-center text-muted-foreground py-8">
+            <Image className="w-12 h-12 mx-auto mb-2 opacity-50" />
+            <p className="text-sm">No design selected</p>
+          </div>
+        )}
+      </div>
+      
+      {/* Efficiency Metrics */}
+      <div className="p-4 border-b border-border">
+        <h3 className="text-sm font-medium mb-3 text-foreground">Material Efficiency</h3>
+        
+        {/* Efficiency Bar */}
+        <div className="mb-4">
+          <div className="flex justify-between text-xs text-muted-foreground mb-1">
+            <span>Utilization</span>
+            <span data-testid="text-utilization">{formatPercentage(efficiencyMetrics.utilization)}</span>
+          </div>
+          <div className="w-full bg-muted rounded-full h-2">
+            <div 
+              className="h-2 rounded-full bg-gradient-to-r from-success via-warning to-destructive"
+              style={{ width: `${Math.min(100, efficiencyMetrics.utilization)}%` }}
+            />
+          </div>
+        </div>
+        
+        {/* Metrics Grid */}
+        <div className="grid grid-cols-2 gap-3 text-center">
+          <div className="bg-muted rounded-lg p-3">
+            <div className="text-lg font-semibold text-success" data-testid="text-used-area">
+              {Math.round(efficiencyMetrics.usedArea)}
+            </div>
+            <div className="text-xs text-muted-foreground">Used mm²</div>
+          </div>
+          <div className="bg-muted rounded-lg p-3">
+            <div className="text-lg font-semibold text-destructive" data-testid="text-waste-area">
+              {Math.round(efficiencyMetrics.wasteArea)}
+            </div>
+            <div className="text-xs text-muted-foreground">Waste mm²</div>
+          </div>
+          <div className="bg-muted rounded-lg p-3">
+            <div className="text-lg font-semibold text-primary" data-testid="text-design-count">
+              {efficiencyMetrics.designCount}
+            </div>
+            <div className="text-xs text-muted-foreground">Designs</div>
+          </div>
+          <div className="bg-muted rounded-lg p-3">
+            <div className="text-lg font-semibold text-secondary" data-testid="text-total-copies">
+              {efficiencyMetrics.totalCopies}
+            </div>
+            <div className="text-xs text-muted-foreground">Total Copies</div>
+          </div>
+        </div>
+      </div>
+      
+      {/* Cost Analysis */}
+      <div className="p-4 border-b border-border">
+        <h3 className="text-sm font-medium mb-3 text-foreground">Cost Analysis</h3>
+        
+        <div className="space-y-3">
+          <div className="flex justify-between items-center">
+            <span className="text-sm text-muted-foreground">Material Cost:</span>
+            <span className="text-sm font-medium text-foreground" data-testid="text-material-cost">
+              {formatCurrency(efficiencyMetrics.materialCost)}
+            </span>
+          </div>
+          <div className="flex justify-between items-center">
+            <span className="text-sm text-muted-foreground">Waste Cost:</span>
+            <span className="text-sm font-medium text-destructive" data-testid="text-waste-cost">
+              {formatCurrency(efficiencyMetrics.wasteCost)}
+            </span>
+          </div>
+          <Separator />
+          <div className="flex justify-between items-center">
+            <span className="text-sm font-medium text-foreground">Total Cost:</span>
+            <span className="text-lg font-semibold text-foreground" data-testid="text-total-cost">
+              {formatCurrency(efficiencyMetrics.totalCost)}
+            </span>
+          </div>
+          
+          {efficiencyMetrics.savings > 0 && (
+            <div className="bg-success/10 border border-success/20 rounded-lg p-3">
+              <div className="flex items-center gap-2 mb-1">
+                <PiggyBank className="w-4 h-4 text-success" />
+                <span className="text-sm font-medium text-success">Savings vs Manual</span>
+              </div>
+              <div className="text-lg font-semibold text-success" data-testid="text-savings">
+                {formatCurrency(efficiencyMetrics.savings)} 
+                ({formatPercentage(efficiencyMetrics.savings / (efficiencyMetrics.totalCost + efficiencyMetrics.savings) * 100)})
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      
+      {/* Algorithm Status */}
+      <div className="p-4 flex-1">
+        <h3 className="text-sm font-medium mb-3 text-foreground">Optimization Status</h3>
+        
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-2 h-2 bg-success rounded-full animate-pulse"></div>
+            <span className="text-sm text-muted-foreground">Ready for optimization</span>
+          </div>
+          
+          <div className="bg-muted rounded-lg p-3">
+            <div className="text-xs text-muted-foreground mb-1">Algorithm</div>
+            <div className="text-sm font-medium text-foreground">Bottom-Left Fill</div>
+          </div>
+          
+          {/* Quick Actions */}
+          <div className="space-y-2 pt-2">
+            <Button 
+              className="w-full" 
+              variant="default"
+              data-testid="button-reoptimize"
+            >
+              <RotateCw className="w-4 h-4 mr-2" />
+              Re-optimize
+            </Button>
+            <Button 
+              className="w-full" 
+              variant="outline"
+              data-testid="button-clear-canvas"
+            >
+              <Trash2 className="w-4 h-4 mr-2" />
+              Clear Canvas
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,43 @@
+export interface CanvasSettings {
+  width: number;
+  height: number;
+  unit: "mm" | "in";
+  materialCostPerCm2: number;
+  spacing: number;
+  zoom: number;
+}
+
+export interface DesignPlacement {
+  designId: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+}
+
+export interface EfficiencyMetrics {
+  utilization: number; // Percentage
+  usedArea: number; // mm²
+  wasteArea: number; // mm²
+  designCount: number;
+  totalCopies: number;
+  materialCost: number; // USD
+  wasteCost: number; // USD
+  totalCost: number; // USD
+  savings: number; // USD
+}
+
+export interface NestingOptions {
+  algorithm: "bottom-left" | "best-fit" | "first-fit";
+  allowRotation: boolean;
+  rotationAngles: number[];
+  spacing: number;
+}
+
+export interface OptimizationResult {
+  placements: DesignPlacement[];
+  efficiency: EfficiencyMetrics;
+  iterations: number;
+  duration: number; // milliseconds
+}
