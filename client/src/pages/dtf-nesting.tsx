@@ -9,7 +9,7 @@ import PropertiesPanel from "@/components/PropertiesPanel";
 import { Button } from "@/components/ui/button";
 import { Moon, Sun, Plus, Save } from "lucide-react";
 import type { Project, Design } from "@shared/schema";
-import type { CanvasSettings, DesignPlacement, EfficiencyMetrics } from "@/types/dtf";
+import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
 
 export default function DTFNesting() {
@@ -50,6 +50,15 @@ export default function DTFNesting() {
     wasteCost: 0,
     totalCost: 0,
     savings: 0
+  });
+
+  // Warnings state
+  const [warningsSummary, setWarningsSummary] = useState<WarningsSummary>({
+    boundaryViolations: 0,
+    overlapViolations: 0,
+    spacingViolations: 0,
+    totalViolations: 0,
+    violations: []
   });
 
   // Theme effect
@@ -221,6 +230,7 @@ export default function DTFNesting() {
           onDesignPlacementChange={handleDesignPlacementChange}
           onEfficiencyUpdate={setEfficiencyMetrics}
           onSettingsChange={handleCanvasSettingsChange}
+          onWarningsUpdate={setWarningsSummary}
         />
       </div>
 
@@ -228,6 +238,7 @@ export default function DTFNesting() {
       <PropertiesPanel
         selectedDesign={designs.find((d: Design) => d.id === selectedDesignId)}
         efficiencyMetrics={efficiencyMetrics}
+        warningsSummary={warningsSummary}
         onDesignUpdate={(designId, updates) => {
           // Handle design updates
         }}

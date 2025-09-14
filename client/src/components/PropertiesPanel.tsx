@@ -2,19 +2,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Image, Minus, Plus, RotateCw, Trash2, PiggyBank } from "lucide-react";
+import { Image, Minus, Plus, RotateCw, Trash2, PiggyBank, AlertTriangle, AlertCircle, AlertOctagon } from "lucide-react";
 import type { Design } from "@shared/schema";
-import type { EfficiencyMetrics } from "@/types/dtf";
+import type { EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
 
 interface PropertiesPanelProps {
   selectedDesign: Design | undefined;
   efficiencyMetrics: EfficiencyMetrics;
+  warningsSummary?: WarningsSummary;
   onDesignUpdate: (designId: string, updates: Partial<Design>) => void;
 }
 
 export default function PropertiesPanel({ 
   selectedDesign, 
   efficiencyMetrics, 
+  warningsSummary,
   onDesignUpdate 
 }: PropertiesPanelProps) {
   
@@ -309,6 +311,92 @@ export default function PropertiesPanel({
           )}
         </div>
       </div>
+      
+      {/* Warnings Summary */}
+      {warningsSummary && warningsSummary.totalViolations > 0 && (
+        <div className="p-4 border-b border-border">
+          <h3 className="text-sm font-medium mb-3 text-foreground">Layout Warnings</h3>
+          
+          {/* Warning Statistics */}
+          <div className="grid grid-cols-3 gap-2 mb-4">
+            {warningsSummary.boundaryViolations > 0 && (
+              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-2 text-center">
+                <div className="flex items-center justify-center gap-1 mb-1">
+                  <AlertOctagon className="w-3 h-3 text-destructive" />
+                  <span className="text-xs font-medium text-destructive">Boundary</span>
+                </div>
+                <div className="text-sm font-semibold text-destructive" data-testid="text-boundary-violations">
+                  {warningsSummary.boundaryViolations}
+                </div>
+              </div>
+            )}
+            
+            {warningsSummary.overlapViolations > 0 && (
+              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-2 text-center">
+                <div className="flex items-center justify-center gap-1 mb-1">
+                  <AlertCircle className="w-3 h-3 text-destructive" />
+                  <span className="text-xs font-medium text-destructive">Overlap</span>
+                </div>
+                <div className="text-sm font-semibold text-destructive" data-testid="text-overlap-violations">
+                  {warningsSummary.overlapViolations}
+                </div>
+              </div>
+            )}
+            
+            {warningsSummary.spacingViolations > 0 && (
+              <div className="bg-warning/10 border border-warning/20 rounded-lg p-2 text-center">
+                <div className="flex items-center justify-center gap-1 mb-1">
+                  <AlertTriangle className="w-3 h-3 text-warning" />
+                  <span className="text-xs font-medium text-warning">Spacing</span>
+                </div>
+                <div className="text-sm font-semibold text-warning" data-testid="text-spacing-violations">
+                  {warningsSummary.spacingViolations}
+                </div>
+              </div>
+            )}
+          </div>
+          
+          {/* Warning Details */}
+          <div className="space-y-2 max-h-32 overflow-y-auto" data-testid="warnings-list">
+            {warningsSummary.violations.slice(0, 5).map((violation, index) => (
+              <div 
+                key={`${violation.designId}-${violation.type}-${index}`}
+                className={`flex items-start gap-2 p-2 rounded-lg text-xs ${
+                  violation.severity === 'error' 
+                    ? 'bg-destructive/5 border border-destructive/10' 
+                    : 'bg-warning/5 border border-warning/10'
+                }`}
+                data-testid={`warning-item-${violation.type}`}
+              >
+                {violation.type === 'boundary' && <AlertOctagon className="w-3 h-3 text-destructive mt-0.5 flex-shrink-0" />}
+                {violation.type === 'overlap' && <AlertCircle className="w-3 h-3 text-destructive mt-0.5 flex-shrink-0" />}
+                {violation.type === 'spacing' && <AlertTriangle className="w-3 h-3 text-warning mt-0.5 flex-shrink-0" />}
+                <span className={`flex-1 ${
+                  violation.severity === 'error' ? 'text-destructive' : 'text-warning'
+                }`}>
+                  {violation.message}
+                </span>
+              </div>
+            ))}
+            
+            {warningsSummary.violations.length > 5 && (
+              <div className="text-center text-xs text-muted-foreground py-1">
+                +{warningsSummary.violations.length - 5} more warnings
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      
+      {/* No Warnings State */}
+      {warningsSummary && warningsSummary.totalViolations === 0 && (
+        <div className="p-4 border-b border-border">
+          <div className="flex items-center gap-2 text-success">
+            <div className="w-2 h-2 bg-success rounded-full"></div>
+            <span className="text-sm font-medium">No layout conflicts detected</span>
+          </div>
+        </div>
+      )}
       
       {/* Algorithm Status */}
       <div className="p-4 flex-1">

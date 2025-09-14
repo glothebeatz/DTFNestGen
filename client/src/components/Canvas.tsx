@@ -1,10 +1,21 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { ZoomIn, ZoomOut, Home, Maximize, FileText } from "lucide-react";
-import type { CanvasSettings, DesignPlacement, EfficiencyMetrics } from "@/types/dtf";
+import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
 import type { Design } from "@shared/schema";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
-import { calculateEfficiency, mmToPixels, pixelsToMm } from "@/algorithms/geometryUtils";
+import { 
+  calculateEfficiency, 
+  mmToPixels, 
+  pixelsToMm,
+  detectDesignViolations,
+  detectPlacementViolations,
+  generateWarningsSummary,
+  getEffectiveRect,
+  violatesBoundary,
+  violatesSpacing,
+  designsOverlap
+} from "@/algorithms/geometryUtils";
 
 interface CanvasProps {
   settings: CanvasSettings;
@@ -16,6 +27,7 @@ interface CanvasProps {
   onEfficiencyUpdate: (metrics: EfficiencyMetrics) => void;
   onSettingsChange: (updates: Partial<CanvasSettings>) => void;
   onAutoNest?: () => void;
+  onWarningsUpdate?: (warnings: WarningsSummary) => void;
 }
 
 export default function Canvas({ 
@@ -27,7 +39,8 @@ export default function Canvas({
   onDesignPlacementChange,
   onEfficiencyUpdate,
   onSettingsChange,
-  onAutoNest
+  onAutoNest,
+  onWarningsUpdate
 }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -38,60 +51,37 @@ export default function Canvas({
   const canvasPixelWidth = mmToPixels(settings.width, settings.zoom);
   const canvasPixelHeight = mmToPixels(settings.height, settings.zoom);
 
-  const drawCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Set canvas size
-    canvas.width = canvasPixelWidth;
-    canvas.height = canvasPixelHeight;
-
-    // Clear canvas
-    ctx.fillStyle = '#1f1f1f'; // Dark background
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Draw grid
-    drawGrid(ctx, canvas.width, canvas.height);
-
-    // Draw designs or placed instances
+  // Detect violations and generate warnings
+  const warningsSummary = useMemo(() => {
+    let violations;
     if (placedInstances.length > 0) {
-      // Render placed instances when auto-nesting has been performed
-      placedInstances.forEach(instance => {
-        const design = designs.find(d => d.id === instance.designId);
-        if (design) {
-          drawPlacedInstance(ctx, design, instance);
-        }
-      });
+      violations = detectPlacementViolations(
+        placedInstances,
+        designs,
+        settings.width,
+        settings.height,
+        settings.spacing
+      );
     } else {
-      // Render original designs in their default positions
-      designs.forEach(design => drawDesign(ctx, design));
+      violations = detectDesignViolations(
+        designs,
+        settings.width,
+        settings.height,
+        settings.spacing
+      );
     }
+    return generateWarningsSummary(violations);
+  }, [designs, placedInstances, settings.width, settings.height, settings.spacing]);
 
-    // Highlight selected design
-    if (selectedDesignId) {
-      if (placedInstances.length > 0) {
-        // Highlight placed instances
-        const selectedInstances = placedInstances.filter(i => i.designId === selectedDesignId);
-        selectedInstances.forEach(instance => {
-          const design = designs.find(d => d.id === instance.designId);
-          if (design) {
-            highlightPlacedInstance(ctx, design, instance);
-          }
-        });
-      } else {
-        // Highlight original design
-        const selectedDesign = designs.find(d => d.id === selectedDesignId);
-        if (selectedDesign) {
-          highlightDesign(ctx, selectedDesign);
-        }
-      }
+  // Update parent with warnings
+  useEffect(() => {
+    if (onWarningsUpdate) {
+      onWarningsUpdate(warningsSummary);
     }
-  }, [canvasPixelWidth, canvasPixelHeight, designs, placedInstances, selectedDesignId, settings.zoom]);
+  }, [warningsSummary, onWarningsUpdate]);
 
-  const drawGrid = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+  // HMR-safe hoisted function declarations - moved above drawCanvas for stability
+  function drawGrid(ctx: CanvasRenderingContext2D, width: number, height: number) {
     const gridSize = mmToPixels(10, settings.zoom); // 10mm grid
     
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
@@ -112,9 +102,129 @@ export default function Canvas({
       ctx.lineTo(width, y);
       ctx.stroke();
     }
-  };
+  }
 
-  const drawDesign = (ctx: CanvasRenderingContext2D, design: Design) => {
+  function drawWarningIcon(
+    ctx: CanvasRenderingContext2D, 
+    type: string, 
+    x: number, 
+    y: number
+  ) {
+    const size = 16;
+    
+    ctx.save();
+    
+    // Set icon background
+    let bgColor: string;
+    let iconColor = '#ffffff';
+    
+    switch (type) {
+      case 'boundary':
+      case 'overlap':
+        bgColor = '#dc2626';
+        break;
+      case 'spacing':
+        bgColor = '#f59e0b';
+        break;
+      default:
+        bgColor = '#6b7280';
+    }
+    
+    // Draw icon background
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(x, y, size, size);
+    
+    // Draw warning symbol (triangle with exclamation)
+    ctx.fillStyle = iconColor;
+    ctx.font = '12px Inter';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', x + size / 2, y + size / 2 + 4);
+    
+    ctx.restore();
+  }
+
+  function drawViolationOverlay(
+    ctx: CanvasRenderingContext2D, 
+    design: Design, 
+    item: Design | DesignPlacement, 
+    violation: any
+  ) {
+    const rect = getEffectiveRect(item);
+    const x = mmToPixels(rect.x, settings.zoom);
+    const y = mmToPixels(rect.y, settings.zoom);
+    const width = mmToPixels(rect.width, settings.zoom);
+    const height = mmToPixels(rect.height, settings.zoom);
+
+    ctx.save();
+
+    // Set colors based on violation type
+    let strokeColor: string;
+    let fillColor: string;
+    let lineWidth = 3;
+
+    switch (violation.type) {
+      case 'boundary':
+        strokeColor = '#ef4444'; // Red
+        fillColor = 'rgba(239, 68, 68, 0.2)';
+        lineWidth = 4;
+        break;
+      case 'overlap':
+        strokeColor = '#dc2626'; // Dark red
+        fillColor = 'rgba(220, 38, 38, 0.3)';
+        lineWidth = 3;
+        break;
+      case 'spacing':
+        strokeColor = '#f59e0b'; // Amber
+        fillColor = 'rgba(245, 158, 11, 0.2)';
+        lineWidth = 2;
+        break;
+      default:
+        strokeColor = '#6b7280'; // Gray
+        fillColor = 'rgba(107, 114, 128, 0.2)';
+    }
+
+    // Draw warning overlay
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(x, y, width, height);
+
+    // Draw warning border
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash([5, 5]); // Dashed line
+    ctx.strokeRect(x, y, width, height);
+
+    // Draw warning icon/indicator - HMR-safe call
+    if (typeof drawWarningIcon === 'function') {
+      drawWarningIcon(ctx, violation.type, x + width - 20, y + 5);
+    }
+
+    ctx.restore();
+  }
+
+  function drawWarnings(ctx: CanvasRenderingContext2D) {
+    if (!warningsSummary || warningsSummary.totalViolations === 0) return;
+
+    warningsSummary.violations.forEach(violation => {
+      if (placedInstances.length > 0) {
+        // Handle placed instances violations
+        const instances = placedInstances.filter(i => i.designId === violation.designId);
+        instances.forEach(instance => {
+          const design = designs.find(d => d.id === instance.designId);
+          if (design && typeof drawViolationOverlay === 'function') {
+            drawViolationOverlay(ctx, design, instance, violation);
+          }
+        });
+      } else {
+        // Handle original design violations
+        const design = designs.find(d => d.id === violation.designId);
+        if (design && typeof drawViolationOverlay === 'function') {
+          drawViolationOverlay(ctx, design, design, violation);
+        }
+      }
+    });
+  }
+
+  function drawDesign(ctx: CanvasRenderingContext2D, design: Design) {
     const x = mmToPixels(design.x, settings.zoom);
     const y = mmToPixels(design.y, settings.zoom);
     const width = mmToPixels(design.width, settings.zoom);
@@ -181,9 +291,9 @@ export default function Canvas({
 
     // Restore the context state
     ctx.restore();
-  };
+  }
 
-  const highlightDesign = (ctx: CanvasRenderingContext2D, design: Design) => {
+  function highlightDesign(ctx: CanvasRenderingContext2D, design: Design) {
     const x = mmToPixels(design.x, settings.zoom);
     const y = mmToPixels(design.y, settings.zoom);
     const width = mmToPixels(design.width, settings.zoom);
@@ -235,7 +345,194 @@ export default function Canvas({
 
     // Restore the context state
     ctx.restore();
-  };
+  }
+
+  function drawPlacedInstance(ctx: CanvasRenderingContext2D, design: Design, instance: DesignPlacement) {
+    const x = mmToPixels(instance.x, settings.zoom);
+    const y = mmToPixels(instance.y, settings.zoom);
+    const width = mmToPixels(instance.width, settings.zoom);
+    const height = mmToPixels(instance.height, settings.zoom);
+    const rotation = instance.rotation || 0;
+
+    // Save the current context state
+    ctx.save();
+
+    // Calculate center point for rotation
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+
+    // Apply rotation if needed
+    if (rotation !== 0) {
+      ctx.translate(centerX, centerY);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-centerX, -centerY);
+    }
+
+    // For 90° or 270° rotations, we need to adjust the drawing position
+    let drawX = x;
+    let drawY = y;
+    let drawWidth = width;
+    let drawHeight = height;
+
+    if (rotation === 90 || rotation === 270) {
+      // Swap dimensions and adjust position to keep centered
+      drawWidth = height;
+      drawHeight = width;
+      drawX = centerX - drawWidth / 2;
+      drawY = centerY - drawHeight / 2;
+    }
+
+    // Design background
+    ctx.fillStyle = design.id === selectedDesignId ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
+    ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+
+    // Border
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
+
+    // Design name
+    ctx.fillStyle = 'white';
+    ctx.font = '12px Inter';
+    ctx.textAlign = 'center';
+    ctx.fillText(design.name, centerX, centerY + 4);
+
+    // Instance indicator (show instance number)
+    const instanceIndex = placedInstances.filter(p => p.designId === design.id).indexOf(instance) + 1;
+    if (placedInstances.filter(p => p.designId === design.id).length > 1) {
+      ctx.fillStyle = '#10b981';
+      const indicatorWidth = 20;
+      const indicatorHeight = 16;
+      const indicatorX = drawX + drawWidth - indicatorWidth;
+      const indicatorY = drawY;
+      
+      ctx.fillRect(indicatorX, indicatorY, indicatorWidth, indicatorHeight);
+      ctx.fillStyle = 'white';
+      ctx.font = '10px Inter';
+      ctx.fillText(`${instanceIndex}`, indicatorX + indicatorWidth / 2, indicatorY + indicatorHeight / 2 + 3);
+    }
+
+    // Restore the context state
+    ctx.restore();
+  }
+
+  function highlightPlacedInstance(ctx: CanvasRenderingContext2D, design: Design, instance: DesignPlacement) {
+    const x = mmToPixels(instance.x, settings.zoom);
+    const y = mmToPixels(instance.y, settings.zoom);
+    const width = mmToPixels(instance.width, settings.zoom);
+    const height = mmToPixels(instance.height, settings.zoom);
+    const rotation = instance.rotation || 0;
+
+    // Save the current context state
+    ctx.save();
+
+    // Calculate center point for rotation
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+
+    // Apply rotation if needed
+    if (rotation !== 0) {
+      ctx.translate(centerX, centerY);
+      ctx.rotate((rotation * Math.PI) / 180);
+      ctx.translate(-centerX, -centerY);
+    }
+
+    // For 90° or 270° rotations, we need to adjust the drawing position
+    let drawX = x;
+    let drawY = y;
+    let drawWidth = width;
+    let drawHeight = height;
+
+    if (rotation === 90 || rotation === 270) {
+      // Swap dimensions and adjust position to keep centered
+      drawWidth = height;
+      drawHeight = width;
+      drawX = centerX - drawWidth / 2;
+      drawY = centerY - drawHeight / 2;
+    }
+
+    // Selection border
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(drawX - 2, drawY - 2, drawWidth + 4, drawHeight + 4);
+
+    // Resize handles
+    const handleSize = 8;
+    ctx.fillStyle = '#f59e0b';
+    
+    // Corner handles
+    ctx.fillRect(drawX - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
+
+    // Restore the context state
+    ctx.restore();
+  }
+
+  const drawCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Set canvas size
+    canvas.width = canvasPixelWidth;
+    canvas.height = canvasPixelHeight;
+
+    // Clear canvas
+    ctx.fillStyle = '#1f1f1f'; // Dark background
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw grid - HMR-safe call
+    if (typeof drawGrid === 'function') {
+      drawGrid(ctx, canvas.width, canvas.height);
+    }
+
+    // Draw designs or placed instances - HMR-safe calls
+    if (placedInstances.length > 0) {
+      // Render placed instances when auto-nesting has been performed
+      placedInstances.forEach(instance => {
+        const design = designs.find(d => d.id === instance.designId);
+        if (design && typeof drawPlacedInstance === 'function') {
+          drawPlacedInstance(ctx, design, instance);
+        }
+      });
+    } else {
+      // Render original designs in their default positions
+      designs.forEach(design => {
+        if (typeof drawDesign === 'function') {
+          drawDesign(ctx, design);
+        }
+      });
+    }
+
+    // Draw warning overlays - HMR-safe call
+    if (typeof drawWarnings === 'function') {
+      drawWarnings(ctx);
+    }
+
+    // Highlight selected design
+    if (selectedDesignId) {
+      if (placedInstances.length > 0) {
+        // Highlight placed instances - HMR-safe call
+        const selectedInstances = placedInstances.filter(i => i.designId === selectedDesignId);
+        selectedInstances.forEach(instance => {
+          const design = designs.find(d => d.id === instance.designId);
+          if (design && typeof highlightPlacedInstance === 'function') {
+            highlightPlacedInstance(ctx, design, instance);
+          }
+        });
+      } else {
+        // Highlight original design - HMR-safe call
+        const selectedDesign = designs.find(d => d.id === selectedDesignId);
+        if (selectedDesign && typeof highlightDesign === 'function') {
+          highlightDesign(ctx, selectedDesign);
+        }
+      }
+    }
+  }, [canvasPixelWidth, canvasPixelHeight, designs, placedInstances, selectedDesignId, settings.zoom, warningsSummary]);
 
   const getDesignAtPoint = (x: number, y: number): Design | null => {
     const mmX = pixelsToMm(x, settings.zoom);
@@ -422,128 +719,6 @@ export default function Canvas({
     onSettingsChange({ zoom: 100 });
   };
 
-  const drawPlacedInstance = (ctx: CanvasRenderingContext2D, design: Design, instance: DesignPlacement) => {
-    const x = mmToPixels(instance.x, settings.zoom);
-    const y = mmToPixels(instance.y, settings.zoom);
-    const width = mmToPixels(instance.width, settings.zoom);
-    const height = mmToPixels(instance.height, settings.zoom);
-    const rotation = instance.rotation || 0;
-
-    // Save the current context state
-    ctx.save();
-
-    // Calculate center point for rotation
-    const centerX = x + width / 2;
-    const centerY = y + height / 2;
-
-    // Apply rotation if needed
-    if (rotation !== 0) {
-      ctx.translate(centerX, centerY);
-      ctx.rotate((rotation * Math.PI) / 180);
-      ctx.translate(-centerX, -centerY);
-    }
-
-    // For 90° or 270° rotations, we need to adjust the drawing position
-    let drawX = x;
-    let drawY = y;
-    let drawWidth = width;
-    let drawHeight = height;
-
-    if (rotation === 90 || rotation === 270) {
-      // Swap dimensions and adjust position to keep centered
-      drawWidth = height;
-      drawHeight = width;
-      drawX = centerX - drawWidth / 2;
-      drawY = centerY - drawHeight / 2;
-    }
-
-    // Design background
-    ctx.fillStyle = design.id === selectedDesignId ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
-    ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
-
-    // Border
-    ctx.strokeStyle = '#3b82f6';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
-
-    // Design name
-    ctx.fillStyle = 'white';
-    ctx.font = '12px Inter';
-    ctx.textAlign = 'center';
-    ctx.fillText(design.name, centerX, centerY + 4);
-
-    // Instance indicator (show instance number)
-    const instanceIndex = placedInstances.filter(p => p.designId === design.id).indexOf(instance) + 1;
-    if (placedInstances.filter(p => p.designId === design.id).length > 1) {
-      ctx.fillStyle = '#10b981';
-      const indicatorWidth = 20;
-      const indicatorHeight = 16;
-      const indicatorX = drawX + drawWidth - indicatorWidth;
-      const indicatorY = drawY;
-      
-      ctx.fillRect(indicatorX, indicatorY, indicatorWidth, indicatorHeight);
-      ctx.fillStyle = 'white';
-      ctx.font = '10px Inter';
-      ctx.fillText(`${instanceIndex}`, indicatorX + indicatorWidth / 2, indicatorY + indicatorHeight / 2 + 3);
-    }
-
-    // Restore the context state
-    ctx.restore();
-  };
-
-  const highlightPlacedInstance = (ctx: CanvasRenderingContext2D, design: Design, instance: DesignPlacement) => {
-    const x = mmToPixels(instance.x, settings.zoom);
-    const y = mmToPixels(instance.y, settings.zoom);
-    const width = mmToPixels(instance.width, settings.zoom);
-    const height = mmToPixels(instance.height, settings.zoom);
-    const rotation = instance.rotation || 0;
-
-    // Save the current context state
-    ctx.save();
-
-    // Calculate center point for rotation
-    const centerX = x + width / 2;
-    const centerY = y + height / 2;
-
-    // Apply rotation if needed
-    if (rotation !== 0) {
-      ctx.translate(centerX, centerY);
-      ctx.rotate((rotation * Math.PI) / 180);
-      ctx.translate(-centerX, -centerY);
-    }
-
-    // For 90° or 270° rotations, we need to adjust the drawing position
-    let drawX = x;
-    let drawY = y;
-    let drawWidth = width;
-    let drawHeight = height;
-
-    if (rotation === 90 || rotation === 270) {
-      // Swap dimensions and adjust position to keep centered
-      drawWidth = height;
-      drawHeight = width;
-      drawX = centerX - drawWidth / 2;
-      drawY = centerY - drawHeight / 2;
-    }
-
-    // Selection border
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(drawX - 2, drawY - 2, drawWidth + 4, drawHeight + 4);
-
-    // Resize handles
-    const handleSize = 8;
-    ctx.fillStyle = '#f59e0b';
-    
-    // Corner handles
-    ctx.fillRect(drawX - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
-    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY - handleSize/2, handleSize, handleSize);
-    ctx.fillRect(drawX - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
-    ctx.fillRect(drawX + drawWidth - handleSize/2, drawY + drawHeight - handleSize/2, handleSize, handleSize);
-
-    // Restore the context state
-    ctx.restore();
-  };
 
   // Update efficiency metrics
   useEffect(() => {

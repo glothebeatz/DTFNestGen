@@ -44,3 +44,21 @@ export interface OptimizationResult {
   iterations: number;
   duration: number; // milliseconds
 }
+
+export type ViolationType = "boundary" | "overlap" | "spacing";
+
+export interface DesignViolation {
+  type: ViolationType;
+  designId: string;
+  conflictDesignId?: string; // For overlap and spacing violations
+  message: string;
+  severity: "error" | "warning";
+}
+
+export interface WarningsSummary {
+  boundaryViolations: number;
+  overlapViolations: number;
+  spacingViolations: number;
+  totalViolations: number;
+  violations: DesignViolation[];
+}

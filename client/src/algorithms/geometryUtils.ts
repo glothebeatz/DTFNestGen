@@ -1,5 +1,5 @@
 import type { Design } from "@shared/schema";
-import type { CanvasSettings, EfficiencyMetrics } from "@/types/dtf";
+import type { CanvasSettings, EfficiencyMetrics, DesignPlacement, DesignViolation, WarningsSummary } from "@/types/dtf";
 
 /**
  * Convert millimeters to pixels based on zoom level
@@ -172,4 +172,196 @@ export function findBestPosition(
   }
   
   return null;
+}
+
+/**
+ * Get effective rectangle for a design or placement considering rotation
+ */
+export function getEffectiveRect(
+  item: Design | DesignPlacement,
+  padding: number = 0
+): { x: number, y: number, width: number, height: number } {
+  const rotation = item.rotation || 0;
+  const { width, height } = getRotatedDimensions(item.width, item.height, rotation);
+  
+  // Calculate center point for rotation
+  const centerX = item.x + item.width / 2;
+  const centerY = item.y + item.height / 2;
+  
+  // Adjust position for rotated dimensions
+  let x = item.x;
+  let y = item.y;
+  
+  if (rotation === 90 || rotation === 270) {
+    x = centerX - width / 2;
+    y = centerY - height / 2;
+  }
+  
+  return {
+    x: x - padding,
+    y: y - padding,
+    width: width + (padding * 2),
+    height: height + (padding * 2)
+  };
+}
+
+/**
+ * Check if two designs/placements overlap
+ */
+export function designsOverlap(
+  item1: Design | DesignPlacement,
+  item2: Design | DesignPlacement
+): boolean {
+  const rect1 = getEffectiveRect(item1);
+  const rect2 = getEffectiveRect(item2);
+  return rectanglesOverlap(rect1, rect2);
+}
+
+/**
+ * Check if two designs/placements violate spacing requirements
+ */
+export function violatesSpacing(
+  item1: Design | DesignPlacement,
+  item2: Design | DesignPlacement,
+  requiredSpacing: number
+): boolean {
+  if (designsOverlap(item1, item2)) {
+    return true; // Overlap is a spacing violation
+  }
+  
+  const rect1 = getEffectiveRect(item1, requiredSpacing / 2);
+  const rect2 = getEffectiveRect(item2, requiredSpacing / 2);
+  return rectanglesOverlap(rect1, rect2);
+}
+
+/**
+ * Check if a design/placement violates canvas boundaries
+ */
+export function violatesBoundary(
+  item: Design | DesignPlacement,
+  canvasWidth: number,
+  canvasHeight: number
+): boolean {
+  const rect = getEffectiveRect(item);
+  return !isWithinCanvas(rect, canvasWidth, canvasHeight);
+}
+
+/**
+ * Detect all violations for designs
+ */
+export function detectDesignViolations(
+  designs: Design[],
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number = 2
+): DesignViolation[] {
+  const violations: DesignViolation[] = [];
+  
+  // Check each design for violations
+  designs.forEach((design, index) => {
+    // Check boundary violations
+    if (violatesBoundary(design, canvasWidth, canvasHeight)) {
+      violations.push({
+        type: "boundary",
+        designId: design.id,
+        message: `${design.name} extends beyond canvas boundaries`,
+        severity: "error"
+      });
+    }
+    
+    // Check against other designs for overlaps and spacing
+    designs.slice(index + 1).forEach(otherDesign => {
+      if (designsOverlap(design, otherDesign)) {
+        violations.push({
+          type: "overlap",
+          designId: design.id,
+          conflictDesignId: otherDesign.id,
+          message: `${design.name} overlaps with ${otherDesign.name}`,
+          severity: "error"
+        });
+      } else if (violatesSpacing(design, otherDesign, spacing)) {
+        violations.push({
+          type: "spacing",
+          designId: design.id,
+          conflictDesignId: otherDesign.id,
+          message: `${design.name} is too close to ${otherDesign.name} (less than ${spacing}mm spacing)`,
+          severity: "warning"
+        });
+      }
+    });
+  });
+  
+  return violations;
+}
+
+/**
+ * Detect all violations for placed instances
+ */
+export function detectPlacementViolations(
+  placements: DesignPlacement[],
+  designs: Design[],
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number = 2
+): DesignViolation[] {
+  const violations: DesignViolation[] = [];
+  
+  // Check each placement for violations
+  placements.forEach((placement, index) => {
+    const design = designs.find(d => d.id === placement.designId);
+    if (!design) return;
+    
+    // Check boundary violations
+    if (violatesBoundary(placement, canvasWidth, canvasHeight)) {
+      violations.push({
+        type: "boundary",
+        designId: placement.designId,
+        message: `${design.name} extends beyond canvas boundaries`,
+        severity: "error"
+      });
+    }
+    
+    // Check against other placements for overlaps and spacing
+    placements.slice(index + 1).forEach(otherPlacement => {
+      const otherDesign = designs.find(d => d.id === otherPlacement.designId);
+      if (!otherDesign) return;
+      
+      if (designsOverlap(placement, otherPlacement)) {
+        violations.push({
+          type: "overlap",
+          designId: placement.designId,
+          conflictDesignId: otherPlacement.designId,
+          message: `${design.name} overlaps with ${otherDesign.name}`,
+          severity: "error"
+        });
+      } else if (violatesSpacing(placement, otherPlacement, spacing)) {
+        violations.push({
+          type: "spacing",
+          designId: placement.designId,
+          conflictDesignId: otherPlacement.designId,
+          message: `${design.name} is too close to ${otherDesign.name} (less than ${spacing}mm spacing)`,
+          severity: "warning"
+        });
+      }
+    });
+  });
+  
+  return violations;
+}
+
+/**
+ * Generate warnings summary from violations
+ */
+export function generateWarningsSummary(violations: DesignViolation[]): WarningsSummary {
+  const boundaryViolations = violations.filter(v => v.type === "boundary").length;
+  const overlapViolations = violations.filter(v => v.type === "overlap").length;
+  const spacingViolations = violations.filter(v => v.type === "spacing").length;
+  
+  return {
+    boundaryViolations,
+    overlapViolations,
+    spacingViolations,
+    totalViolations: violations.length,
+    violations
+  };
 }
