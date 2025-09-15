@@ -206,6 +206,7 @@ export type RollMode = "sheet" | "roll"; // Sheet mode (fixed W×H) vs roll mode
 export interface DTFOptimizationWeights {
   wasteCost: number; // Weight for minimizing material waste cost (0-1)
   boundingWaste: number; // Weight for minimizing bounding box waste (0-1)
+  grain: number; // Weight for grain direction compliance (0-1)
   adjacency: number; // Weight for encouraging adjacent placement (0-1)
   distance: number; // Weight for minimizing distance from center (0-1)
   cutComplexity: number; // Weight for minimizing cut path complexity (0-1)
@@ -214,11 +215,13 @@ export interface DTFOptimizationWeights {
 export interface DTFOptimizationOptions {
   // Material optimization
   filmCostPerM2: number; // Cost per square meter of DTF film
+  filmUnit?: "m2" | "ft2"; // Unit for film pricing (default: m2)
   
   // Production constraints
   feedDirection: FeedDirection; // Direction of DTF roll feed
   allowedRotationPolicy: RotationPolicy; // Rotation constraints for DTF grain
   rollMode: RollMode; // Sheet vs roll production mode
+  rollWidth?: number; // Roll width in mm (for roll mode, fallback to canvas width)
   maxLinearMeters?: number; // Maximum roll length in meters (for roll mode)
   
   // Optimization weights (all default to 0.5 if not specified)

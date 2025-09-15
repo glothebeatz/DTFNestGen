@@ -1,5 +1,5 @@
 import type { Design } from "@shared/schema";
-import type { DesignPlacement, QuantitySettings } from "@/types/dtf";
+import type { DesignPlacement, QuantitySettings, DTFOptimizationOptions, FeedDirection, RotationPolicy } from "@/types/dtf";
 
 export interface NestingResult {
   placements: DesignPlacement[];
@@ -517,6 +517,345 @@ function findFirstFitPosition(
   }
 
   return null;
+}
+
+// DTF-Specific Optimization Functions
+
+/**
+ * Calculate DTF-aware placement score for a position
+ * Lower scores are better (minimize cost, waste, complexity)
+ */
+export function calculatePlacementScore(
+  design: Design,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rotation: number,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
+  canvasWidth: number,
+  canvasHeight: number,
+  dtfOptions?: DTFOptimizationOptions
+): number {
+  // Default weights if not provided
+  const defaultWeights = {
+    wasteCost: 0.3,
+    boundingWaste: 0.15, // Reduced to prevent double-counting with material cost
+    grain: 0.25, // Added dedicated grain weight
+    adjacency: 0.15,
+    distance: 0.1,
+    cutComplexity: 0.05
+  };
+  
+  const weights = { ...defaultWeights, ...(dtfOptions?.weights || {}) };
+  
+  let totalScore = 0;
+  
+  // 1. Material Cost Score - Normalized incremental area cost
+  const rawMaterialCostScore = calculateMaterialCostScore(
+    x, y, width, height, placedRectangles, dtfOptions, canvasWidth, canvasHeight
+  );
+  const normalizedMaterialScore = normalizeMaterialCostScore(rawMaterialCostScore, width, height, dtfOptions);
+  totalScore += normalizedMaterialScore * weights.wasteCost;
+  
+  // 2. Bounding Box Waste Score - Normalized (only in sheet mode to prevent double-counting)
+  let normalizedBoundingScore = 0;
+  if (dtfOptions?.rollMode !== "roll") {
+    const rawBoundingWasteScore = calculateBoundingBoxWaste(
+      x, y, width, height, placedRectangles, canvasWidth, canvasHeight
+    );
+    normalizedBoundingScore = normalizeBoundingWasteScore(rawBoundingWasteScore, canvasWidth, canvasHeight);
+  }
+  totalScore += normalizedBoundingScore * weights.boundingWaste;
+  
+  // 3. Grain Direction Score - Normalized grain compliance penalty
+  const rawGrainScore = calculateGrainDirectionScore(
+    rotation, dtfOptions?.feedDirection, dtfOptions?.allowedRotationPolicy, width, height
+  );
+  const normalizedGrainScore = rawGrainScore / 1000; // Normalize 0-1000 to 0-1
+  totalScore += normalizedGrainScore * weights.grain; // Use dedicated grain weight
+  
+  // 4. Adjacency Score - Normalized bonus for edge-sharing placement
+  const rawAdjacencyScore = calculateAdjacencyScore(
+    x, y, width, height, placedRectangles
+  );
+  const normalizedAdjacencyScore = normalizeAdjacencyScore(rawAdjacencyScore, width, height);
+  totalScore -= normalizedAdjacencyScore * weights.adjacency; // Negative = bonus
+  
+  // 5. Distance Score - Normalized distance penalty
+  const rawDistanceScore = calculateDistanceScore(
+    x, y, width, height, placedRectangles, canvasWidth, canvasHeight
+  );
+  const normalizedDistanceScore = normalizeDistanceScore(rawDistanceScore, canvasWidth, canvasHeight);
+  totalScore += normalizedDistanceScore * weights.distance;
+  
+  // 6. Cut Complexity Score - Normalized boundary fragmentation penalty
+  const rawCutComplexityScore = calculateCutComplexityScore(
+    x, y, width, height, placedRectangles, canvasWidth, canvasHeight
+  );
+  const normalizedCutScore = rawCutComplexityScore / 40; // Normalize assuming max ~4 segments × 10 penalty
+  totalScore += normalizedCutScore * weights.cutComplexity;
+  
+  return totalScore;
+}
+
+/**
+ * Calculate material cost score based on incremental area usage with proper film unit support
+ */
+function calculateMaterialCostScore(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
+  dtfOptions?: DTFOptimizationOptions,
+  canvasWidth?: number,
+  canvasHeight?: number
+): number {
+  // Default values
+  const filmCostPerUnit = dtfOptions?.filmCostPerM2 || 50;
+  const filmUnit = dtfOptions?.filmUnit || "m2"; // Default to m2
+  const rollMode = dtfOptions?.rollMode || "sheet";
+  
+  // Unit conversion factor (mm² to target unit)
+  const unitConversionFactor = filmUnit === "ft2" ? (1 / 92903.04) : (1 / 1000000); // mm² to ft² or m²
+  
+  if (rollMode === "roll") {
+    // Roll mode: minimize height increase (linear meter usage)
+    const currentHeight = placedRectangles.length > 0 
+      ? Math.max(...placedRectangles.map(r => r.y + r.height))
+      : 0;
+    const newHeight = Math.max(currentHeight, y + height);
+    const heightIncrease = Math.max(0, newHeight - currentHeight);
+    
+    // Use fixed roll width from options with proper fallback chain
+    const rollWidth = dtfOptions?.rollWidth ?? canvasWidth ?? 610; // Default 610mm (24") roll width
+    
+    // Cost = height increase × roll width × cost per unit (convert mm² to target unit)
+    return heightIncrease * rollWidth * unitConversionFactor * filmCostPerUnit;
+  } else {
+    // Sheet mode: use actual item area (not bounding box to prevent double-counting)
+    const itemArea = width * height;
+    return itemArea * unitConversionFactor * filmCostPerUnit;
+  }
+}
+
+/**
+ * Calculate grain direction compliance score
+ */
+function calculateGrainDirectionScore(
+  rotation: number,
+  feedDirection?: FeedDirection,
+  rotationPolicy?: RotationPolicy,
+  width?: number,
+  height?: number
+): number {
+  if (!rotationPolicy || rotationPolicy === "unrestricted") {
+    return 0; // No penalty
+  }
+  
+  let penalty = 0;
+  
+  switch (rotationPolicy) {
+    case "none":
+      // Only 0° allowed
+      penalty = rotation === 0 ? 0 : 1000; // Heavy penalty
+      break;
+      
+    case "minimal":
+      // 0° and 180° preferred, 90°/270° penalized
+      penalty = (rotation === 90 || rotation === 270) ? 500 : 0;
+      break;
+      
+    case "grain-aligned":
+      // Long edge should align with feed direction
+      if (!width || !height) {
+        penalty = 0; // No penalty if dimensions not available
+        break;
+      }
+      const isLongEdgeAligned = feedDirection === "horizontal" 
+        ? (width >= height && (rotation === 0 || rotation === 180)) ||
+          (width < height && (rotation === 90 || rotation === 270))
+        : (height >= width && (rotation === 0 || rotation === 180)) ||
+          (height < width && (rotation === 90 || rotation === 270));
+      penalty = isLongEdgeAligned ? 0 : 300;
+      break;
+  }
+  
+  return penalty;
+}
+
+/**
+ * Calculate adjacency bonus for edge-sharing placements
+ */
+function calculateAdjacencyScore(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>
+): number {
+  let adjacencyBonus = 0;
+  const tolerance = 1; // 1mm tolerance for edge alignment
+  
+  placedRectangles.forEach(rect => {
+    // Check for shared edges
+    const rightEdgeShared = Math.abs((rect.x + rect.width) - x) <= tolerance &&
+      ((rect.y <= y + height && rect.y + rect.height >= y));
+    
+    const leftEdgeShared = Math.abs(rect.x - (x + width)) <= tolerance &&
+      ((rect.y <= y + height && rect.y + rect.height >= y));
+      
+    const topEdgeShared = Math.abs(rect.y - (y + height)) <= tolerance &&
+      ((rect.x <= x + width && rect.x + rect.width >= x));
+      
+    const bottomEdgeShared = Math.abs((rect.y + rect.height) - y) <= tolerance &&
+      ((rect.x <= x + width && rect.x + rect.width >= x));
+    
+    if (rightEdgeShared || leftEdgeShared || topEdgeShared || bottomEdgeShared) {
+      // Calculate shared edge length
+      const sharedLength = rightEdgeShared || leftEdgeShared
+        ? Math.min(rect.y + rect.height, y + height) - Math.max(rect.y, y)
+        : Math.min(rect.x + rect.width, x + width) - Math.max(rect.x, x);
+      
+      adjacencyBonus += Math.max(0, sharedLength) * 0.1; // Bonus proportional to shared length
+    }
+  });
+  
+  return adjacencyBonus;
+}
+
+/**
+ * Calculate distance penalty from layout center
+ */
+function calculateDistanceScore(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
+  canvasWidth: number,
+  canvasHeight: number
+): number {
+  if (placedRectangles.length === 0) {
+    // First placement: prefer top-left corner
+    return Math.sqrt(x * x + y * y) * 0.1;
+  }
+  
+  // Calculate center of existing layout
+  const centerX = placedRectangles.reduce((sum, r) => sum + r.x + r.width / 2, 0) / placedRectangles.length;
+  const centerY = placedRectangles.reduce((sum, r) => sum + r.y + r.height / 2, 0) / placedRectangles.length;
+  
+  // Distance from new placement center to layout center
+  const newCenterX = x + width / 2;
+  const newCenterY = y + height / 2;
+  const distance = Math.sqrt(
+    Math.pow(newCenterX - centerX, 2) + Math.pow(newCenterY - centerY, 2)
+  );
+  
+  return distance * 0.01; // Small penalty for distance
+}
+
+/**
+ * Calculate cut complexity penalty based on boundary fragmentation with tolerance
+ */
+function calculateCutComplexityScore(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
+  canvasWidth: number,
+  canvasHeight: number
+): number {
+  // Approximate cut complexity by counting new boundary segments
+  let newBoundarySegments = 4; // New rectangle adds 4 initial segments
+  let eliminatedSegments = 0;
+  const tolerance = 1; // 1mm tolerance for edge alignment, consistent with adjacency
+  
+  placedRectangles.forEach(rect => {
+    // Check if new rectangle eliminates boundary segments by covering gaps (with tolerance)
+    if (Math.abs(x - (rect.x + rect.width)) <= tolerance && 
+        Math.max(y, rect.y) < Math.min(y + height, rect.y + rect.height)) {
+      eliminatedSegments += 1; // Right edge alignment eliminates vertical segment
+    }
+    
+    if (Math.abs((x + width) - rect.x) <= tolerance && 
+        Math.max(y, rect.y) < Math.min(y + height, rect.y + rect.height)) {
+      eliminatedSegments += 1; // Left edge alignment eliminates vertical segment  
+    }
+    
+    if (Math.abs(y - (rect.y + rect.height)) <= tolerance && 
+        Math.max(x, rect.x) < Math.min(x + width, rect.x + rect.width)) {
+      eliminatedSegments += 1; // Top edge alignment eliminates horizontal segment
+    }
+    
+    if (Math.abs((y + height) - rect.y) <= tolerance && 
+        Math.max(x, rect.x) < Math.min(x + width, rect.x + rect.width)) {
+      eliminatedSegments += 1; // Bottom edge alignment eliminates horizontal segment
+    }
+  });
+  
+  const netComplexityIncrease = Math.max(0, newBoundarySegments - eliminatedSegments);
+  return netComplexityIncrease * 10; // Penalty per new boundary segment
+}
+
+// Score Normalization Functions
+
+/**
+ * Normalize material cost score to 0-1 range
+ */
+function normalizeMaterialCostScore(
+  rawScore: number,
+  width: number,
+  height: number,
+  dtfOptions?: DTFOptimizationOptions
+): number {
+  // Normalize based on maximum possible cost for this item size
+  const filmCostPerUnit = dtfOptions?.filmCostPerM2 || 50;
+  const unitConversionFactor = 1 / 1000000; // mm² to m² by default
+  const maxItemCost = width * height * unitConversionFactor * filmCostPerUnit;
+  
+  return Math.min(1.0, rawScore / Math.max(maxItemCost, 0.01)); // Prevent division by zero
+}
+
+/**
+ * Normalize bounding waste score to 0-1 range
+ */
+function normalizeBoundingWasteScore(
+  rawScore: number,
+  canvasWidth: number,
+  canvasHeight: number
+): number {
+  // Normalize based on maximum possible bounding box area increase
+  const maxPossibleWaste = canvasWidth * canvasHeight;
+  return Math.min(1.0, rawScore / maxPossibleWaste);
+}
+
+/**
+ * Normalize adjacency score to 0-1 range
+ */
+function normalizeAdjacencyScore(
+  rawScore: number,
+  width: number,
+  height: number
+): number {
+  // Normalize based on maximum possible adjacency (full perimeter shared)
+  const maxPossibleAdjacency = 2 * (width + height) * 0.1; // Max bonus from full perimeter
+  return Math.min(1.0, rawScore / Math.max(maxPossibleAdjacency, 1)); // Prevent division by zero
+}
+
+/**
+ * Normalize distance score to 0-1 range
+ */
+function normalizeDistanceScore(
+  rawScore: number,
+  canvasWidth: number,
+  canvasHeight: number
+): number {
+  // Normalize based on maximum possible distance (corner to corner)
+  const maxDistance = Math.sqrt(canvasWidth * canvasWidth + canvasHeight * canvasHeight) * 0.01;
+  return Math.min(1.0, rawScore / Math.max(maxDistance, 1)); // Prevent division by zero
 }
 
 // Advanced Quantity Distribution Strategies
