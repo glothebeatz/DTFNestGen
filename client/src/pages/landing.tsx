@@ -29,12 +29,12 @@ function HeroSection() {
             Used by 500+ Print Shops
           </Badge>
           
-          <h1 className="text-5xl md:text-6xl font-bold text-gray-900 dark:text-white mb-6" data-testid="heading-hero">
+          <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-gray-900 dark:text-white mb-6" data-testid="heading-hero">
             Save 25% on DTF Material Costs with{" "}
             <span className="text-orange-500">AI-Powered Nesting</span>
           </h1>
           
-          <p className="text-xl md:text-2xl text-gray-600 dark:text-gray-300 mb-8 leading-relaxed" data-testid="text-hero-subtitle">
+          <p className="text-lg sm:text-xl md:text-2xl text-gray-600 dark:text-gray-300 mb-8 leading-relaxed" data-testid="text-hero-subtitle">
             Professional auto-nesting software that optimizes your DTF printing layouts in seconds, not hours. 
             Stop wasting expensive film and start maximizing your profits today.
           </p>
@@ -43,35 +43,36 @@ function HeroSection() {
             <Link href="/register">
               <Button 
                 size="lg" 
-                className="bg-orange-500 hover:bg-orange-600 text-white px-8 py-4 text-lg font-semibold"
+                className="bg-orange-500 hover:bg-orange-600 text-white px-6 sm:px-8 py-4 text-base sm:text-lg font-semibold"
                 data-testid="button-start-trial"
               >
-                Start Free Trial - No Credit Card Required
-                <ArrowRight className="ml-2 w-5 h-5" />
+                <span className="hidden sm:inline">Start Free Trial - No Credit Card Required</span>
+                <span className="sm:hidden">Start Free Trial</span>
+                <ArrowRight className="ml-2 w-4 h-4 sm:w-5 sm:h-5" />
               </Button>
             </Link>
             
             <Button 
               variant="outline" 
               size="lg"
-              className="border-2 border-gray-300 hover:border-gray-400 px-8 py-4 text-lg font-semibold"
+              className="border-2 border-gray-300 hover:border-gray-400 px-6 sm:px-8 py-4 text-base sm:text-lg font-semibold"
               data-testid="button-watch-demo"
             >
               Watch Demo
             </Button>
           </div>
           
-          <div className="flex flex-wrap justify-center items-center gap-8 text-gray-500 dark:text-gray-400">
+          <div className="flex flex-col sm:flex-row flex-wrap justify-center items-center gap-4 sm:gap-8 text-sm sm:text-base text-gray-500 dark:text-gray-400">
             <div className="flex items-center gap-2">
-              <CheckCircle className="w-5 h-5 text-green-500" />
+              <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
               <span>14-day free trial</span>
             </div>
             <div className="flex items-center gap-2">
-              <Shield className="w-5 h-5 text-green-500" />
+              <Shield className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
               <span>No setup required</span>
             </div>
             <div className="flex items-center gap-2">
-              <Users className="w-5 h-5 text-green-500" />
+              <Users className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
               <span>500+ happy customers</span>
             </div>
           </div>
@@ -87,16 +88,16 @@ function ProblemSolutionSection() {
       <div className="container mx-auto px-4">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 dark:text-white mb-6" data-testid="heading-problem">
+            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 dark:text-white mb-6" data-testid="heading-problem">
               Stop Losing Money on Wasted DTF Film
             </h2>
-            <p className="text-xl text-gray-600 dark:text-gray-300 max-w-3xl mx-auto">
+            <p className="text-lg sm:text-xl text-gray-600 dark:text-gray-300 max-w-3xl mx-auto">
               Manual DTF layout wastes 20-30% of your expensive film. Our AI-powered nesting software 
               optimizes every layout to maximize material usage and boost your profits.
             </p>
           </div>
           
-          <div className="grid md:grid-cols-2 gap-12 items-center mb-16">
+          <div className="grid md:grid-cols-2 gap-8 md:gap-12 items-center mb-16">
             <div>
               <h3 className="text-2xl font-bold text-red-600 dark:text-red-400 mb-4">
                 The Problem: Manual Layout Waste
@@ -216,15 +217,15 @@ function FeatureShowcase() {
       <div className="container mx-auto px-4">
         <div className="max-w-6xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold text-gray-900 dark:text-white mb-6" data-testid="heading-features">
+            <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold text-gray-900 dark:text-white mb-6" data-testid="heading-features">
               Everything You Need to Optimize DTF Production
             </h2>
-            <p className="text-xl text-gray-600 dark:text-gray-300 max-w-3xl mx-auto">
+            <p className="text-lg sm:text-xl text-gray-600 dark:text-gray-300 max-w-3xl mx-auto">
               Professional-grade features designed specifically for DTF print shops to maximize efficiency and profits
             </p>
           </div>
           
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
             {features.map((feature, index) => (
               <Card key={index} className="bg-white dark:bg-gray-900 hover:shadow-lg transition-shadow duration-300" data-testid={`card-feature-${index}`}>
                 <CardHeader>

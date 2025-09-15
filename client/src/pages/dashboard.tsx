@@ -48,21 +48,21 @@ function WelcomeSection() {
         </div>
       </CardHeader>
       <CardContent>
-        <div className="grid md:grid-cols-3 gap-4">
-          <div className="text-center p-4 bg-white dark:bg-gray-800 rounded-lg">
-            <Zap className="w-8 h-8 text-orange-500 mx-auto mb-2" />
-            <div className="text-2xl font-bold text-gray-900 dark:text-white">24</div>
-            <div className="text-sm text-gray-600 dark:text-gray-400">Layouts Optimized</div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+          <div className="text-center p-3 sm:p-4 bg-white dark:bg-gray-800 rounded-lg">
+            <Zap className="w-6 h-6 sm:w-8 sm:h-8 text-orange-500 mx-auto mb-2" />
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">24</div>
+            <div className="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Layouts Optimized</div>
           </div>
-          <div className="text-center p-4 bg-white dark:bg-gray-800 rounded-lg">
-            <DollarSign className="w-8 h-8 text-green-500 mx-auto mb-2" />
-            <div className="text-2xl font-bold text-gray-900 dark:text-white">$180</div>
-            <div className="text-sm text-gray-600 dark:text-gray-400">Material Saved</div>
+          <div className="text-center p-3 sm:p-4 bg-white dark:bg-gray-800 rounded-lg">
+            <DollarSign className="w-6 h-6 sm:w-8 sm:h-8 text-green-500 mx-auto mb-2" />
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">$180</div>
+            <div className="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Material Saved</div>
           </div>
-          <div className="text-center p-4 bg-white dark:bg-gray-800 rounded-lg">
-            <TrendingUp className="w-8 h-8 text-blue-500 mx-auto mb-2" />
-            <div className="text-2xl font-bold text-gray-900 dark:text-white">23%</div>
-            <div className="text-sm text-gray-600 dark:text-gray-400">Efficiency Gain</div>
+          <div className="text-center p-3 sm:p-4 bg-white dark:bg-gray-800 rounded-lg">
+            <TrendingUp className="w-6 h-6 sm:w-8 sm:h-8 text-blue-500 mx-auto mb-2" />
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">23%</div>
+            <div className="text-xs sm:text-sm text-gray-600 dark:text-gray-400">Efficiency Gain</div>
           </div>
         </div>
       </CardContent>
@@ -110,26 +110,26 @@ function QuickActionsSection() {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div className="grid md:grid-cols-3 gap-4">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {actions.map((action, index) => (
             <Link key={index} href={action.href}>
               <Card className="hover:shadow-md transition-shadow duration-200 cursor-pointer h-full">
-                <CardContent className="p-6 text-center">
+                <CardContent className="p-4 sm:p-6 text-center">
                   <div className="flex justify-center mb-3">
-                    <div className="p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
+                    <div className="p-2 sm:p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
                       {action.icon}
                     </div>
                   </div>
-                  <h3 className="font-semibold text-gray-900 dark:text-white mb-2">
+                  <h3 className="font-semibold text-gray-900 dark:text-white mb-2 text-sm sm:text-base">
                     {action.title}
                   </h3>
-                  <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+                  <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 mb-3 sm:mb-4">
                     {action.description}
                   </p>
                   <Button 
                     variant={action.primary ? "default" : "outline"}
                     size="sm"
-                    className={action.primary ? "bg-orange-500 hover:bg-orange-600 w-full" : "w-full"}
+                    className={action.primary ? "bg-orange-500 hover:bg-orange-600 w-full text-xs sm:text-sm" : "w-full text-xs sm:text-sm"}
                     data-testid={action.testId}
                   >
                     {action.primary ? "Get Started" : "Open"}
@@ -260,13 +260,13 @@ function AccountSection() {
 
 export default function DashboardPage() {
   return (
-    <div className="container mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="container mx-auto p-4 sm:p-6 space-y-4 sm:space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-0">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white" data-testid="heading-dashboard">
+          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white" data-testid="heading-dashboard">
             Dashboard
           </h1>
-          <p className="text-gray-600 dark:text-gray-300">
+          <p className="text-sm sm:text-base text-gray-600 dark:text-gray-300">
             Welcome to your DTF optimization control center
           </p>
         </div>
@@ -280,12 +280,12 @@ export default function DashboardPage() {
       
       <WelcomeSection />
       
-      <div className="grid lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
+      <div className="grid lg:grid-cols-3 gap-4 lg:gap-6">
+        <div className="lg:col-span-2 space-y-4 lg:space-y-6">
           <QuickActionsSection />
           <RecentActivitySection />
         </div>
-        <div className="space-y-6">
+        <div className="space-y-4 lg:space-y-6">
           <AccountSection />
         </div>
       </div>

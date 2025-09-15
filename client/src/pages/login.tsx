@@ -137,7 +137,7 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-blue-950 dark:to-indigo-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-6xl grid lg:grid-cols-2 gap-12 items-center">
+      <div className="w-full max-w-6xl grid lg:grid-cols-2 gap-8 lg:gap-12 items-center">
         {/* Left Side - Welcome Back Content */}
         <div className="hidden lg:block">
           <div className="max-w-md">
@@ -162,22 +162,22 @@ export default function LoginPage() {
         {/* Right Side - Login Form */}
         <div className="w-full max-w-md mx-auto">
           <Card className="bg-white dark:bg-gray-900 shadow-2xl">
-            <CardHeader className="text-center">
+            <CardHeader className="text-center px-4 sm:px-6">
               <div className="flex justify-center mb-4">
-                <div className="p-3 bg-orange-100 dark:bg-orange-900/20 rounded-lg">
-                  <Shield className="w-6 h-6 text-orange-600" />
+                <div className="p-2 sm:p-3 bg-orange-100 dark:bg-orange-900/20 rounded-lg">
+                  <Shield className="w-5 h-5 sm:w-6 sm:h-6 text-orange-600" />
                 </div>
               </div>
               
-              <CardTitle className="text-2xl">Sign In to Your Account</CardTitle>
-              <CardDescription>
+              <CardTitle className="text-xl sm:text-2xl">Sign In to Your Account</CardTitle>
+              <CardDescription className="text-sm sm:text-base">
                 Access your DTF optimization dashboard
               </CardDescription>
             </CardHeader>
             
-            <CardContent>
+            <CardContent className="px-4 sm:px-6">
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3 sm:space-y-4">
                   <FormField
                     control={form.control}
                     name="email"

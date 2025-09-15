@@ -156,7 +156,7 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-blue-950 dark:to-indigo-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-6xl grid lg:grid-cols-2 gap-12 items-center">
+      <div className="w-full max-w-6xl grid lg:grid-cols-2 gap-8 lg:gap-12 items-center">
         {/* Left Side - Benefits and Branding */}
         <div className="hidden lg:block">
           <div className="max-w-md">
@@ -181,7 +181,7 @@ export default function RegisterPage() {
         {/* Right Side - Registration Form */}
         <div className="w-full max-w-md mx-auto">
           <Card className="bg-white dark:bg-gray-900 shadow-2xl">
-            <CardHeader className="text-center">
+            <CardHeader className="text-center px-4 sm:px-6">
               <div className="flex justify-center mb-4">
                 <Badge className="bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300">
                   <Shield className="w-4 h-4 mr-2" />
@@ -189,15 +189,15 @@ export default function RegisterPage() {
                 </Badge>
               </div>
               
-              <CardTitle className="text-2xl">Create Your Account</CardTitle>
-              <CardDescription>
+              <CardTitle className="text-xl sm:text-2xl">Create Your Account</CardTitle>
+              <CardDescription className="text-sm sm:text-base">
                 Start saving on DTF material costs in under 2 minutes
               </CardDescription>
             </CardHeader>
             
-            <CardContent>
+            <CardContent className="px-4 sm:px-6">
               <Form {...form}>
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3 sm:space-y-4">
                   {/* Personal Information */}
                   <div className="space-y-4">
                     <div className="text-sm font-medium text-gray-900 dark:text-white flex items-center gap-2">
