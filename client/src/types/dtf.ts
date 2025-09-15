@@ -22,6 +22,13 @@ export interface MaterialCosts {
   estimatedProcessingTimePerM2: number; // Minutes per square meter
 }
 
+export interface QuantitySettings {
+  distributionStrategy: "sequential" | "clustered" | "distributed" | "mixed";
+  maxCopiesPerCluster: number; // For clustered strategy
+  minSpacingBetweenCopies: number; // Additional spacing between copies of same design
+  prioritizeDesignsByQuantity: boolean; // Place high-quantity designs first
+}
+
 export interface CanvasSettings {
   width: number;
   height: number;
@@ -33,6 +40,7 @@ export interface CanvasSettings {
   algorithm: "bottom-left" | "best-fit" | "first-fit";
   allowRotation: boolean;
   rotationAngles: number[];
+  quantitySettings: QuantitySettings;
 }
 
 export interface DesignPlacement {
@@ -72,6 +80,15 @@ export interface CostBreakdown {
   totalWasteCost: number;
 }
 
+export interface QuantityAnalysis {
+  designsWithMultipleCopies: number;
+  averageCopiesPerDesign: number;
+  totalUniqueDesigns: number;
+  totalCopies: number;
+  quantityDistribution: { [quantity: number]: number }; // e.g., {1: 5, 2: 3, 5: 1} = 5 designs with 1 copy, 3 designs with 2 copies, etc.
+  topQuantityDesigns: Array<{ designId: string; copies: number; designName?: string }>;
+}
+
 export interface EfficiencyMetrics {
   utilization: number; // Percentage
   usedArea: number; // mm²
@@ -96,6 +113,9 @@ export interface EfficiencyMetrics {
     black: number;
     white: number;
   };
+  
+  // Enhanced quantity analysis
+  quantityAnalysis: QuantityAnalysis;
 }
 
 export interface NestingOptions {
@@ -112,7 +132,7 @@ export interface OptimizationResult {
   duration: number; // milliseconds
 }
 
-export type ViolationType = "boundary" | "overlap" | "spacing";
+export type ViolationType = "boundary" | "overlap" | "spacing" | "quantity";
 
 export interface DesignViolation {
   type: ViolationType;
@@ -120,6 +140,8 @@ export interface DesignViolation {
   conflictDesignId?: string; // For overlap and spacing violations
   message: string;
   severity: "error" | "warning";
+  copyIndex?: number; // For quantity-specific violations
+  quantityIssue?: "insufficient_space" | "max_copies_exceeded" | "clustering_failed";
 }
 
 export interface WarningsSummary {
@@ -144,4 +166,33 @@ export interface AlgorithmComparison {
   bestByUtilization: AlgorithmResult;
   bestByEfficiency: AlgorithmResult;
   fastest: AlgorithmResult;
+  bestByQuantityEfficiency: AlgorithmResult; // Best at handling high-quantity designs
+}
+
+// New interfaces for advanced quantity management
+export interface DesignQuantityInfo {
+  designId: string;
+  requestedCopies: number;
+  placedCopies: number;
+  failedCopies: number;
+  averageSpacingBetweenCopies?: number;
+}
+
+export interface QuantityOptimizationResult {
+  strategy: string;
+  totalPlaced: number;
+  totalRequested: number;
+  placementEfficiency: number; // Percentage of requested copies successfully placed
+  designQuantities: DesignQuantityInfo[];
+  recommendations?: string[];
+}
+
+export interface BatchQuantityOperation {
+  operation: "set" | "increase" | "decrease" | "multiply";
+  value: number;
+  designIds: string[];
+  constraints?: {
+    minQuantity?: number;
+    maxQuantity?: number;
+  };
 }

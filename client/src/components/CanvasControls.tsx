@@ -389,6 +389,95 @@ export default function CanvasControls({ settings, onChange, onAutoNest, onCompa
         </div>
       </div>
       
+      {/* Quantity Management */}
+      <div className="p-4 border-b border-border">
+        <h3 className="text-sm font-medium mb-3 text-foreground">Quantity Management</h3>
+        
+        {/* Distribution Strategy */}
+        <div className="space-y-3">
+          <div>
+            <Label className="text-xs text-muted-foreground mb-1 block">Distribution Strategy</Label>
+            <Select 
+              value={settings.quantitySettings.distributionStrategy} 
+              onValueChange={(value) => onChange({ 
+                quantitySettings: { 
+                  ...settings.quantitySettings, 
+                  distributionStrategy: value as any 
+                } 
+              })}
+              data-testid="select-distribution-strategy"
+            >
+              <SelectTrigger className="w-full h-8 text-sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="sequential">Sequential - Place copies one by one</SelectItem>
+                <SelectItem value="clustered">Clustered - Group copies together</SelectItem>
+                <SelectItem value="distributed">Distributed - Spread copies evenly</SelectItem>
+                <SelectItem value="mixed">Mixed - Smart combination strategy</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Max Cluster Size</Label>
+              <Input
+                type="number"
+                min="2"
+                max="25"
+                value={settings.quantitySettings.maxCopiesPerCluster}
+                onChange={(e) => onChange({ 
+                  quantitySettings: { 
+                    ...settings.quantitySettings, 
+                    maxCopiesPerCluster: parseInt(e.target.value) || 4 
+                  } 
+                })}
+                className="h-7 text-xs"
+                data-testid="input-max-cluster-size"
+              />
+            </div>
+            <div>
+              <Label className="text-xs text-muted-foreground mb-1 block">Copy Spacing</Label>
+              <Input
+                type="number"
+                min="0"
+                max="10"
+                step="0.5"
+                value={settings.quantitySettings.minSpacingBetweenCopies}
+                onChange={(e) => onChange({ 
+                  quantitySettings: { 
+                    ...settings.quantitySettings, 
+                    minSpacingBetweenCopies: parseFloat(e.target.value) || 1 
+                  } 
+                })}
+                className="h-7 text-xs"
+                data-testid="input-copy-spacing"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <input
+              type="checkbox"
+              id="prioritize-quantities"
+              checked={settings.quantitySettings.prioritizeDesignsByQuantity}
+              onChange={(e) => onChange({ 
+                quantitySettings: { 
+                  ...settings.quantitySettings, 
+                  prioritizeDesignsByQuantity: e.target.checked 
+                } 
+              })}
+              className="w-3 h-3"
+              data-testid="checkbox-prioritize-quantities"
+            />
+            <Label htmlFor="prioritize-quantities" className="text-xs text-muted-foreground">
+              Prioritize high-quantity designs
+            </Label>
+          </div>
+        </div>
+      </div>
+
       {/* Nesting Controls */}
       <div className="p-4">
         <h3 className="text-sm font-medium mb-3 text-foreground">Nesting Options</h3>

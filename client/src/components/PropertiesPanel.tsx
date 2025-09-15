@@ -4,12 +4,13 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Image, Minus, Plus, RotateCw, Trash2, PiggyBank, AlertTriangle, AlertCircle, AlertOctagon } from "lucide-react";
 import type { Design } from "@shared/schema";
-import type { EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
+import type { EfficiencyMetrics, WarningsSummary, DesignPlacement } from "@/types/dtf";
 
 interface PropertiesPanelProps {
   selectedDesign: Design | undefined;
   efficiencyMetrics: EfficiencyMetrics;
   warningsSummary?: WarningsSummary;
+  placedInstances: DesignPlacement[];
   onDesignUpdate: (designId: string, updates: Partial<Design>) => void;
 }
 
@@ -17,6 +18,7 @@ export default function PropertiesPanel({
   selectedDesign, 
   efficiencyMetrics, 
   warningsSummary,
+  placedInstances,
   onDesignUpdate 
 }: PropertiesPanelProps) {
   
@@ -73,6 +75,49 @@ export default function PropertiesPanel({
 
   const formatPercentage = (value: number) => {
     return `${Math.round(value * 10) / 10}%`;
+  };
+
+  /**
+   * Calculate the proper cost per copy for a specific design
+   * Based on area proportion and actual placed instances
+   */
+  const calculateCostPerCopy = (design: Design, metrics: EfficiencyMetrics, instances: DesignPlacement[]): number => {
+    if (!design || !metrics.costBreakdown || metrics.totalCopies === 0) return 0;
+    
+    // Get actual placed instances for this design
+    const designInstances = instances.filter(instance => instance.designId === design.id);
+    const placedCopies = designInstances.length;
+    
+    if (placedCopies === 0) return 0;
+    
+    // Calculate this design's area proportion of total placed area
+    const designTotalArea = designInstances.reduce((sum, instance) => 
+      sum + (instance.width * instance.height), 0
+    );
+    
+    const totalPlacedArea = instances.reduce((sum, instance) => 
+      sum + (instance.width * instance.height), 0
+    );
+    
+    if (totalPlacedArea === 0) return 0;
+    
+    // Allocate costs proportionally
+    const areaRatio = designTotalArea / totalPlacedArea;
+    const designTotalCost = metrics.costBreakdown.totalCost * areaRatio;
+    
+    return designTotalCost / placedCopies;
+  };
+
+  /**
+   * Calculate the total value for a specific design based on proper cost allocation
+   */
+  const calculateTotalDesignValue = (design: Design, metrics: EfficiencyMetrics, instances: DesignPlacement[]): number => {
+    if (!design) return 0;
+    
+    const costPerCopy = calculateCostPerCopy(design, metrics, instances);
+    const designInstances = instances.filter(instance => instance.designId === design.id);
+    
+    return costPerCopy * designInstances.length;
   };
 
   return (
@@ -214,6 +259,28 @@ export default function PropertiesPanel({
                 >
                   <Plus className="w-3 h-3" />
                 </Button>
+              </div>
+              
+              {/* Quantity Efficiency Indicators */}
+              <div className="mt-2 text-xs text-muted-foreground">
+                <div className="flex justify-between">
+                  <span>Placed Copies:</span>
+                  <span data-testid="text-placed-copies">
+                    {placedInstances.filter(p => p.designId === selectedDesign.id).length}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Cost per Copy:</span>
+                  <span data-testid="text-cost-per-copy">
+                    ${calculateCostPerCopy(selectedDesign, efficiencyMetrics, placedInstances).toFixed(2)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Total Value:</span>
+                  <span data-testid="text-total-design-value">
+                    ${calculateTotalDesignValue(selectedDesign, efficiencyMetrics, placedInstances).toFixed(2)}
+                  </span>
+                </div>
               </div>
             </div>
           </div>

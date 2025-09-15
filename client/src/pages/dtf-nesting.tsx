@@ -57,7 +57,13 @@ export default function DTFNesting() {
     zoom: 100,
     algorithm: "bottom-left",
     allowRotation: true,
-    rotationAngles: [0, 90]
+    rotationAngles: [0, 90],
+    quantitySettings: {
+      distributionStrategy: "sequential",
+      maxCopiesPerCluster: 4,
+      minSpacingBetweenCopies: 1,
+      prioritizeDesignsByQuantity: false
+    }
   });
 
   // Current project state
@@ -102,6 +108,14 @@ export default function DTFNesting() {
       yellow: 0,
       black: 0,
       white: 0
+    },
+    quantityAnalysis: {
+      designsWithMultipleCopies: 0,
+      averageCopiesPerDesign: 0,
+      totalUniqueDesigns: 0,
+      totalCopies: 0,
+      quantityDistribution: {},
+      topQuantityDesigns: []
     }
   });
 
@@ -219,13 +233,14 @@ export default function DTFNesting() {
         break;
     }
 
-    // Run the nesting algorithm
+    // Run the nesting algorithm with quantity settings
     const placements = algorithmFn(
       designs, 
       canvasSettings.width, 
       canvasSettings.height, 
       canvasSettings.spacing,
-      canvasSettings.rotationAngles
+      canvasSettings.rotationAngles,
+      canvasSettings.quantitySettings
     );
 
     // Store all placements as placed instances
@@ -267,7 +282,8 @@ export default function DTFNesting() {
         canvasSettings.width,
         canvasSettings.height,
         canvasSettings.spacing,
-        canvasSettings.rotationAngles
+        canvasSettings.rotationAngles,
+        canvasSettings.quantitySettings
       );
 
       const endTime = performance.now();
@@ -319,11 +335,19 @@ export default function DTFNesting() {
       current.executionTime < best.executionTime ? current : best
     );
 
+    // Find best algorithm for quantity efficiency (high copy counts)
+    const bestByQuantityEfficiency = results.reduce((best, current) => {
+      const currentQuantityScore = current.efficiency.quantityAnalysis.averageCopiesPerDesign * current.efficiency.utilization;
+      const bestQuantityScore = best.efficiency.quantityAnalysis.averageCopiesPerDesign * best.efficiency.utilization;
+      return currentQuantityScore > bestQuantityScore ? current : best;
+    });
+
     const comparison: AlgorithmComparison = {
       results,
       bestByUtilization,
       bestByEfficiency,
-      fastest
+      fastest,
+      bestByQuantityEfficiency
     };
 
     setAlgorithmComparison(comparison);
@@ -1146,6 +1170,7 @@ export default function DTFNesting() {
         selectedDesign={designs.find((d: Design) => d.id === selectedDesignId)}
         efficiencyMetrics={efficiencyMetrics}
         warningsSummary={warningsSummary}
+        placedInstances={placedInstances}
         onDesignUpdate={(designId, updates) => {
           // Handle design updates
         }}

@@ -1,5 +1,5 @@
 import type { Design } from "@shared/schema";
-import type { DesignPlacement } from "@/types/dtf";
+import type { DesignPlacement, QuantitySettings } from "@/types/dtf";
 
 export interface NestingResult {
   placements: DesignPlacement[];
@@ -19,13 +19,32 @@ export function bottomLeftFill(
   canvasWidth: number, 
   canvasHeight: number, 
   spacing: number = 2,
-  allowedRotations: number[] = [0, 90]
+  allowedRotations: number[] = [0, 90],
+  quantitySettings?: QuantitySettings
 ): DesignPlacement[] {
+  // Check if we should use special distribution strategies
+  if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
+    switch (quantitySettings.distributionStrategy) {
+      case "clustered":
+        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+      case "distributed":
+        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+      case "mixed":
+        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+    }
+  }
+
+  // Default sequential placement with bottom-left positioning
   const placements: DesignPlacement[] = [];
   const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
 
   // Sort designs by area (largest first) for better packing
-  const sortedDesigns = [...designs].sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  let sortedDesigns = [...designs];
+  if (quantitySettings?.prioritizeDesignsByQuantity) {
+    sortedDesigns = sortedDesigns.sort((a, b) => b.copies - a.copies);
+  } else {
+    sortedDesigns = sortedDesigns.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  }
 
   sortedDesigns.forEach(design => {
     for (let copyIndex = 0; copyIndex < design.copies; copyIndex++) {
@@ -198,13 +217,33 @@ export function bestFitDecreasing(
   canvasWidth: number,
   canvasHeight: number,
   spacing: number = 2,
-  allowedRotations: number[] = [0, 90]
+  allowedRotations: number[] = [0, 90],
+  quantitySettings?: QuantitySettings
 ): DesignPlacement[] {
+  // Check if we should use special distribution strategies
+  if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
+    // For non-sequential strategies, use the appropriate distribution function
+    switch (quantitySettings.distributionStrategy) {
+      case "clustered":
+        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+      case "distributed":
+        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+      case "mixed":
+        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+    }
+  }
+
+  // Default sequential placement with best-fit positioning
   const placements: DesignPlacement[] = [];
   const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
 
   // Sort designs by area (largest first) for better packing
-  const sortedDesigns = [...designs].sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  let sortedDesigns = [...designs];
+  if (quantitySettings?.prioritizeDesignsByQuantity) {
+    sortedDesigns = sortedDesigns.sort((a, b) => b.copies - a.copies);
+  } else {
+    sortedDesigns = sortedDesigns.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  }
 
   sortedDesigns.forEach(design => {
     for (let copyIndex = 0; copyIndex < design.copies; copyIndex++) {
@@ -363,13 +402,33 @@ export function firstFitDecreasing(
   canvasWidth: number,
   canvasHeight: number,
   spacing: number = 2,
-  allowedRotations: number[] = [0, 90]
+  allowedRotations: number[] = [0, 90],
+  quantitySettings?: QuantitySettings
 ): DesignPlacement[] {
+  // Check if we should use special distribution strategies
+  if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
+    // For non-sequential strategies, use the appropriate distribution function
+    switch (quantitySettings.distributionStrategy) {
+      case "clustered":
+        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+      case "distributed":
+        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+      case "mixed":
+        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+    }
+  }
+
+  // Default sequential placement with first-fit positioning
   const placements: DesignPlacement[] = [];
   const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
 
   // Sort designs by area (largest first) for better packing
-  const sortedDesigns = [...designs].sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  let sortedDesigns = [...designs];
+  if (quantitySettings?.prioritizeDesignsByQuantity) {
+    sortedDesigns = sortedDesigns.sort((a, b) => b.copies - a.copies);
+  } else {
+    sortedDesigns = sortedDesigns.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  }
 
   sortedDesigns.forEach(design => {
     for (let copyIndex = 0; copyIndex < design.copies; copyIndex++) {
@@ -458,4 +517,289 @@ function findFirstFitPosition(
   }
 
   return null;
+}
+
+// Advanced Quantity Distribution Strategies
+
+/**
+ * Clustered distribution - groups copies of the same design together
+ */
+function clusterDistribution(
+  designs: Design[],
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number,
+  allowedRotations: number[],
+  quantitySettings: QuantitySettings
+): DesignPlacement[] {
+  const placements: DesignPlacement[] = [];
+  const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
+
+  designs.forEach(design => {
+    const maxClusterSize = Math.min(design.copies, quantitySettings.maxCopiesPerCluster);
+    let remainingCopies = design.copies;
+    
+    while (remainingCopies > 0) {
+      const clusterSize = Math.min(remainingCopies, maxClusterSize);
+      const cluster = createCluster(
+        design,
+        clusterSize,
+        placedRectangles,
+        canvasWidth,
+        canvasHeight,
+        spacing,
+        allowedRotations,
+        quantitySettings
+      );
+      
+      placements.push(...cluster);
+      
+      // Update placed rectangles with cluster
+      cluster.forEach(placement => {
+        placedRectangles.push({
+          x: placement.x,
+          y: placement.y,
+          width: placement.width + spacing,
+          height: placement.height + spacing
+        });
+      });
+      
+      remainingCopies -= clusterSize;
+    }
+  });
+
+  return placements;
+}
+
+/**
+ * Distributed placement - spreads copies evenly across the canvas
+ */
+function distributedPlacement(
+  designs: Design[],
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number,
+  allowedRotations: number[],
+  quantitySettings: QuantitySettings
+): DesignPlacement[] {
+  const placements: DesignPlacement[] = [];
+  const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
+
+  // Calculate grid for even distribution
+  const totalCopies = designs.reduce((sum, d) => sum + d.copies, 0);
+  const gridCols = Math.ceil(Math.sqrt(totalCopies));
+  const gridRows = Math.ceil(totalCopies / gridCols);
+  
+  const cellWidth = canvasWidth / gridCols;
+  const cellHeight = canvasHeight / gridRows;
+  
+  let copyIndex = 0;
+  
+  designs.forEach(design => {
+    for (let i = 0; i < design.copies; i++) {
+      const gridX = copyIndex % gridCols;
+      const gridY = Math.floor(copyIndex / gridCols);
+      
+      const targetX = gridX * cellWidth;
+      const targetY = gridY * cellHeight;
+      
+      const position = findNearestPosition(
+        design,
+        targetX,
+        targetY,
+        placedRectangles,
+        canvasWidth,
+        canvasHeight,
+        spacing,
+        allowedRotations
+      );
+      
+      if (position) {
+        const placement: DesignPlacement = {
+          designId: design.id,
+          x: position.x,
+          y: position.y,
+          width: position.width,
+          height: position.height,
+          rotation: position.rotation
+        };
+        
+        placements.push(placement);
+        placedRectangles.push({
+          x: position.x,
+          y: position.y,
+          width: position.width + spacing,
+          height: position.height + spacing
+        });
+      }
+      
+      copyIndex++;
+    }
+  });
+
+  return placements;
+}
+
+/**
+ * Mixed distribution - combines strategies based on copy count
+ */
+function mixedDistribution(
+  designs: Design[],
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number,
+  allowedRotations: number[],
+  quantitySettings: QuantitySettings
+): DesignPlacement[] {
+  const placements: DesignPlacement[] = [];
+  
+  // Separate designs by copy count
+  const highQuantityDesigns = designs.filter(d => d.copies >= quantitySettings.maxCopiesPerCluster);
+  const lowQuantityDesigns = designs.filter(d => d.copies < quantitySettings.maxCopiesPerCluster);
+  
+  // Use clustered approach for high-quantity designs
+  const clusteredPlacements = clusterDistribution(
+    highQuantityDesigns,
+    canvasWidth,
+    canvasHeight,
+    spacing,
+    allowedRotations,
+    quantitySettings
+  );
+  
+  // Use distributed approach for low-quantity designs
+  const distributedPlacements = distributedPlacement(
+    lowQuantityDesigns,
+    canvasWidth,
+    canvasHeight,
+    spacing,
+    allowedRotations,
+    quantitySettings
+  );
+  
+  return [...clusteredPlacements, ...distributedPlacements];
+}
+
+/**
+ * Create a cluster of copies for a single design
+ */
+function createCluster(
+  design: Design,
+  clusterSize: number,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number,
+  allowedRotations: number[],
+  quantitySettings: QuantitySettings
+): DesignPlacement[] {
+  const cluster: DesignPlacement[] = [];
+  const clusterRectangles = [...placedRectangles];
+  
+  // Find optimal cluster configuration (rows x cols)
+  const clusterCols = Math.ceil(Math.sqrt(clusterSize));
+  const clusterRows = Math.ceil(clusterSize / clusterCols);
+  
+  // Find best position for cluster start
+  const firstPosition = findBottomLeftPosition(
+    design,
+    clusterRectangles,
+    canvasWidth,
+    canvasHeight,
+    spacing,
+    allowedRotations
+  );
+  
+  if (!firstPosition) return cluster;
+  
+  // Place copies in cluster formation
+  let placedCount = 0;
+  for (let row = 0; row < clusterRows && placedCount < clusterSize; row++) {
+    for (let col = 0; col < clusterCols && placedCount < clusterSize; col++) {
+      const x = firstPosition.x + col * (firstPosition.width + quantitySettings.minSpacingBetweenCopies);
+      const y = firstPosition.y + row * (firstPosition.height + quantitySettings.minSpacingBetweenCopies);
+      
+      // Check if position is valid
+      if (x + firstPosition.width <= canvasWidth && y + firstPosition.height <= canvasHeight) {
+        const rect = {
+          x,
+          y,
+          width: firstPosition.width + spacing,
+          height: firstPosition.height + spacing
+        };
+        
+        if (!hasCollision(rect, clusterRectangles)) {
+          cluster.push({
+            designId: design.id,
+            x,
+            y,
+            width: firstPosition.width,
+            height: firstPosition.height,
+            rotation: firstPosition.rotation
+          });
+          
+          clusterRectangles.push(rect);
+          placedCount++;
+        }
+      }
+    }
+  }
+  
+  return cluster;
+}
+
+/**
+ * Find nearest valid position to target coordinates
+ */
+function findNearestPosition(
+  design: Design,
+  targetX: number,
+  targetY: number,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number,
+  allowedRotations: number[]
+): { x: number, y: number, width: number, height: number, rotation: number } | null {
+  const rotations = allowedRotations.map(rotation => {
+    const isRotated = rotation === 90 || rotation === 270;
+    return {
+      width: isRotated ? design.height : design.width,
+      height: isRotated ? design.width : design.height,
+      rotation
+    };
+  });
+
+  let bestPosition: { x: number, y: number, width: number, height: number, rotation: number } | null = null;
+  let minDistance = Infinity;
+
+  rotations.forEach(({ width, height, rotation }) => {
+    if (width > canvasWidth || height > canvasHeight) return;
+
+    const candidatePositions = generateCandidatePositions(
+      width,
+      height,
+      placedRectangles,
+      canvasWidth,
+      canvasHeight
+    );
+
+    candidatePositions.forEach(position => {
+      if (!hasCollision(
+        { x: position.x, y: position.y, width: width + spacing, height: height + spacing },
+        placedRectangles
+      )) {
+        const distance = Math.sqrt(
+          Math.pow(position.x - targetX, 2) + Math.pow(position.y - targetY, 2)
+        );
+        
+        if (distance < minDistance) {
+          bestPosition = { ...position, width, height, rotation };
+          minDistance = distance;
+        }
+      }
+    });
+  });
+
+  return bestPosition;
 }
