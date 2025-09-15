@@ -2,13 +2,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Image, Minus, Plus, RotateCw, Trash2, Copy, PiggyBank, AlertTriangle, AlertCircle, AlertOctagon } from "lucide-react";
+import { Image, Minus, Plus, RotateCw, Trash2, Copy, PiggyBank, AlertTriangle, AlertCircle, AlertOctagon, Activity, Target, Scissors, Clock, BarChart3, TrendingUp } from "lucide-react";
 import type { Design } from "@shared/schema";
-import type { EfficiencyMetrics, WarningsSummary, DesignPlacement } from "@/types/dtf";
+import type { DTFEfficiencyMetrics, WarningsSummary, DesignPlacement } from "@/types/dtf";
 
 interface PropertiesPanelProps {
   selectedDesign: Design | undefined;
-  efficiencyMetrics: EfficiencyMetrics;
+  efficiencyMetrics: DTFEfficiencyMetrics;
   warningsSummary?: WarningsSummary;
   placedInstances: DesignPlacement[];
   onDesignUpdate: (designId: string, updates: Partial<Design>) => void;
@@ -85,7 +85,7 @@ export default function PropertiesPanel({
    * Calculate the proper cost per copy for a specific design
    * Based on area proportion and actual placed instances
    */
-  const calculateCostPerCopy = (design: Design, metrics: EfficiencyMetrics, instances: DesignPlacement[]): number => {
+  const calculateCostPerCopy = (design: Design, metrics: DTFEfficiencyMetrics, instances: DesignPlacement[]): number => {
     if (!design || !metrics.costBreakdown || metrics.totalCopies === 0) return 0;
     
     // Get actual placed instances for this design
@@ -115,7 +115,7 @@ export default function PropertiesPanel({
   /**
    * Calculate the total value for a specific design based on proper cost allocation
    */
-  const calculateTotalDesignValue = (design: Design, metrics: EfficiencyMetrics, instances: DesignPlacement[]): number => {
+  const calculateTotalDesignValue = (design: Design, metrics: DTFEfficiencyMetrics, instances: DesignPlacement[]): number => {
     if (!design) return 0;
     
     const costPerCopy = calculateCostPerCopy(design, metrics, instances);
@@ -503,6 +503,126 @@ export default function PropertiesPanel({
           </div>
         </div>
       </div>
+      
+      {/* DTF-Specific Metrics */}
+      {(efficiencyMetrics.linearMetersUsed !== undefined || 
+        efficiencyMetrics.grainAlignmentScore !== undefined ||
+        efficiencyMetrics.adjacencyScore !== undefined ||
+        efficiencyMetrics.cutComplexityScore !== undefined) && (
+        <div className="p-4 border-b border-border">
+          <h3 className="text-sm font-medium mb-3 text-foreground">DTF Optimization Metrics</h3>
+          
+          <div className="space-y-4">
+            {/* Roll Mode Metrics */}
+            {efficiencyMetrics.linearMetersUsed !== undefined && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Roll Utilization</h4>
+                <div className="bg-muted/50 rounded-lg p-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <BarChart3 className="w-4 h-4 text-primary" />
+                      <span className="text-sm font-medium text-foreground">Linear Meters Used:</span>
+                    </div>
+                    <span className="text-lg font-semibold text-primary" data-testid="text-linear-meters">
+                      {efficiencyMetrics.linearMetersUsed.toFixed(2)}m
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+            
+            {/* Production Optimization Scores */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Production Scores</h4>
+              <div className="grid grid-cols-2 gap-3">
+                {/* Grain Alignment */}
+                <div className="bg-muted/50 rounded-lg p-3 text-center">
+                  <div className="flex items-center justify-center gap-1 mb-1">
+                    <Target className="w-3 h-3 text-blue-500" />
+                    <span className="text-xs text-muted-foreground">Grain Alignment</span>
+                  </div>
+                  <div className="text-lg font-semibold text-blue-500" data-testid="text-grain-alignment-score">
+                    {Math.round(efficiencyMetrics.grainAlignmentScore)}%
+                  </div>
+                </div>
+                
+                {/* Adjacency Optimization */}
+                <div className="bg-muted/50 rounded-lg p-3 text-center">
+                  <div className="flex items-center justify-center gap-1 mb-1">
+                    <TrendingUp className="w-3 h-3 text-green-500" />
+                    <span className="text-xs text-muted-foreground">Adjacency</span>
+                  </div>
+                  <div className="text-lg font-semibold text-green-500" data-testid="text-adjacency-score">
+                    {Math.round(efficiencyMetrics.adjacencyScore)}%
+                  </div>
+                </div>
+                
+                {/* Cut Complexity */}
+                <div className="bg-muted/50 rounded-lg p-3 text-center">
+                  <div className="flex items-center justify-center gap-1 mb-1">
+                    <Scissors className="w-3 h-3 text-orange-500" />
+                    <span className="text-xs text-muted-foreground">Cut Simplicity</span>
+                  </div>
+                  <div className="text-lg font-semibold text-orange-500" data-testid="text-cut-complexity-score">
+                    {Math.round(efficiencyMetrics.cutComplexityScore)}%
+                  </div>
+                </div>
+                
+                {/* Production Batch Score */}
+                <div className="bg-muted/50 rounded-lg p-3 text-center">
+                  <div className="flex items-center justify-center gap-1 mb-1">
+                    <Activity className="w-3 h-3 text-purple-500" />
+                    <span className="text-xs text-muted-foreground">Batch Score</span>
+                  </div>
+                  <div className="text-lg font-semibold text-purple-500" data-testid="text-batch-score">
+                    {Math.round(efficiencyMetrics.productionBatchScore)}%
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            {/* Production Time Estimate */}
+            {efficiencyMetrics.estimatedCutTime > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Production Time</h4>
+                <div className="bg-muted/50 rounded-lg p-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-amber-500" />
+                      <span className="text-sm font-medium text-foreground">Estimated Cut Time:</span>
+                    </div>
+                    <span className="text-lg font-semibold text-amber-500" data-testid="text-estimated-cut-time">
+                      {efficiencyMetrics.estimatedCutTime.toFixed(1)} min
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+            
+            {/* Performance Indicators */}
+            <div className="bg-gradient-to-r from-blue-50 to-green-50 dark:from-blue-950/30 dark:to-green-950/30 rounded-lg p-3 border border-blue-200 dark:border-blue-800">
+              <div className="flex items-center gap-2 mb-2">
+                <Activity className="w-4 h-4 text-blue-600" />
+                <span className="text-sm font-medium text-blue-600">DTF Optimization Summary</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Overall Score:</span>
+                  <span className="font-medium" data-testid="text-overall-dtf-score">
+                    {Math.round((efficiencyMetrics.grainAlignmentScore + efficiencyMetrics.adjacencyScore + efficiencyMetrics.cutComplexityScore + efficiencyMetrics.productionBatchScore) / 4)}%
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Mode:</span>
+                  <span className="font-medium">
+                    {efficiencyMetrics.linearMetersUsed !== undefined ? "Roll" : "Sheet"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
       
       {/* Warnings Summary */}
       {warningsSummary && warningsSummary.totalViolations > 0 && (

@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ZoomIn, ZoomOut, Home, Maximize, FileText, FolderOpen, Bot, ChevronDown, Settings, Grid3X3 } from "lucide-react";
-import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
+import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, DTFEfficiencyMetrics, WarningsSummary, DTFOptimizationOptions } from "@/types/dtf";
 import type { Design } from "@shared/schema";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
 import { 
@@ -27,13 +27,14 @@ interface CanvasProps {
   selectedDesignId: string | null;
   onDesignSelect: (id: string | null) => void;
   onDesignPlacementChange: (designId: string, placement: Partial<DesignPlacement>) => void;
-  onEfficiencyUpdate: (metrics: EfficiencyMetrics) => void;
+  onEfficiencyUpdate: (metrics: DTFEfficiencyMetrics) => void;
   onSettingsChange: (updates: Partial<CanvasSettings>) => void;
   onAutoNest?: () => void;
   onWarningsUpdate?: (warnings: WarningsSummary) => void;
   onUploadDesigns?: (files: FileList) => void;
   onDesignDelete?: (designId: string) => void;
   onDesignDuplicate?: (designId: string) => void;
+  dtfOptions?: DTFOptimizationOptions;
 }
 
 export default function Canvas({ 
@@ -49,7 +50,8 @@ export default function Canvas({
   onWarningsUpdate,
   onUploadDesigns,
   onDesignDelete,
-  onDesignDuplicate
+  onDesignDuplicate,
+  dtfOptions
 }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -974,9 +976,9 @@ export default function Canvas({
         }).filter(Boolean) as Design[]
       : designs;
     
-    const metrics = calculateEfficiency(effectiveDesigns, settings);
+    const metrics = calculateEfficiency(effectiveDesigns, settings, dtfOptions, placedInstances);
     onEfficiencyUpdate(metrics);
-  }, [designs, placedInstances, settings, onEfficiencyUpdate]);
+  }, [designs, placedInstances, settings, dtfOptions, onEfficiencyUpdate]);
 
   // Keyboard controls for canvas manipulation
   useEffect(() => {

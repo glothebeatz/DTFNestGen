@@ -15,7 +15,7 @@ import { Moon, Sun, Plus, Save, Download, ChevronDown, FileText, Layers, FileIma
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import type { Project, Design, LayoutTemplate } from "@shared/schema";
-import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary, AlgorithmComparison, AlgorithmResult } from "@/types/dtf";
+import type { CanvasSettings, DesignPlacement, DTFEfficiencyMetrics, WarningsSummary, AlgorithmComparison, AlgorithmResult, DTFOptimizationOptions } from "@/types/dtf";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
 import { calculateEfficiency } from "@/algorithms/geometryUtils";
 
@@ -78,8 +78,26 @@ export default function DTFNesting() {
   // Track placed instances separately from designs
   const [placedInstances, setPlacedInstances] = useState<DesignPlacement[]>([]);
 
+  // DTF optimization options for testing
+  const [dtfOptions] = useState<DTFOptimizationOptions>({
+    filmCostPerM2: 50.0,
+    filmUnit: "m2",
+    feedDirection: "horizontal",
+    allowedRotationPolicy: "grain-aligned", 
+    rollMode: "sheet", // Use sheet mode for initial testing
+    rollWidth: 610, // 24 inch roll width in mm
+    weights: {
+      wasteCost: 0.3,
+      boundingWaste: 0.2,
+      grain: 0.2,
+      adjacency: 0.15,
+      distance: 0.1,
+      cutComplexity: 0.05
+    }
+  });
+
   // Efficiency metrics state
-  const [efficiencyMetrics, setEfficiencyMetrics] = useState<EfficiencyMetrics>({
+  const [efficiencyMetrics, setEfficiencyMetrics] = useState<DTFEfficiencyMetrics>({
     utilization: 0,
     usedArea: 0,
     wasteArea: 0,
@@ -121,7 +139,14 @@ export default function DTFNesting() {
       totalCopies: 0,
       quantityDistribution: {},
       topQuantityDesigns: []
-    }
+    },
+    // DTF-specific metrics with default values
+    linearMetersUsed: undefined, // Will be calculated for roll mode
+    cutComplexityScore: 85,
+    adjacencyScore: 75,
+    grainAlignmentScore: 90,
+    estimatedCutTime: 0,
+    productionBatchScore: 80
   });
 
   // Warnings state
@@ -1426,6 +1451,7 @@ export default function DTFNesting() {
           onWarningsUpdate={setWarningsSummary}
           onUploadDesigns={handleDesignUpload}
           onAutoNest={handleAutoNest}
+          dtfOptions={dtfOptions}
           onDesignDelete={handleDesignDelete}
           onDesignDuplicate={handleDesignDuplicate}
         />

@@ -1,5 +1,5 @@
 import type { Design } from "@shared/schema";
-import type { CanvasSettings, EfficiencyMetrics, DesignPlacement, DesignViolation, WarningsSummary, DTFOptimizationOptions } from "@/types/dtf";
+import type { CanvasSettings, EfficiencyMetrics, DTFEfficiencyMetrics, DesignPlacement, DesignViolation, WarningsSummary, DTFOptimizationOptions, FeedDirection } from "@/types/dtf";
 
 /**
  * Convert millimeters to pixels based on zoom level
@@ -71,10 +71,257 @@ function estimateInkCoverage(designArea: number) {
 }
 
 /**
- * Calculate comprehensive material efficiency metrics with detailed cost breakdown
+ * Calculate grain direction compliance score based on DTF feed direction policy
  */
-export function calculateEfficiency(designs: Design[], settings: CanvasSettings): EfficiencyMetrics {
-  const canvasArea = calculateCanvasArea(settings);
+function calculateGrainAlignmentScore(
+  designs: (Design | DesignPlacement)[],
+  dtfOptions?: DTFOptimizationOptions
+): number {
+  if (!dtfOptions || dtfOptions.allowedRotationPolicy === "unrestricted") {
+    return 100; // No grain restrictions = perfect compliance
+  }
+  
+  if (dtfOptions.allowedRotationPolicy === "none") {
+    // All designs must be at 0° rotation
+    const compliantDesigns = designs.filter(design => (design.rotation || 0) === 0).length;
+    return designs.length > 0 ? (compliantDesigns / designs.length) * 100 : 100;
+  }
+  
+  if (dtfOptions.allowedRotationPolicy === "grain-aligned") {
+    // Designs should align with feed direction
+    const feedDirection = dtfOptions.feedDirection || "horizontal";
+    const compliantDesigns = designs.filter(design => {
+      const rotation = design.rotation || 0;
+      if (feedDirection === "horizontal") {
+        // Horizontal feed: 0° or 180° are grain-aligned
+        return rotation === 0 || rotation === 180;
+      } else {
+        // Vertical feed: 90° or 270° are grain-aligned
+        return rotation === 90 || rotation === 270;
+      }
+    }).length;
+    return designs.length > 0 ? (compliantDesigns / designs.length) * 100 : 100;
+  }
+  
+  if (dtfOptions.allowedRotationPolicy === "minimal") {
+    // Prefer fewer rotations - score based on how many designs are at 0°
+    const unrotatedDesigns = designs.filter(design => (design.rotation || 0) === 0).length;
+    return designs.length > 0 ? (unrotatedDesigns / designs.length) * 100 : 100;
+  }
+  
+  return 100;
+}
+
+/**
+ * Calculate adjacency optimization score based on how much designs share edges
+ */
+function calculateAdjacencyScore(designs: (Design | DesignPlacement)[]): number {
+  if (designs.length <= 1) return 100;
+  
+  let totalEdgeSharing = 0;
+  let maxPossibleSharing = 0;
+  
+  for (let i = 0; i < designs.length; i++) {
+    for (let j = i + 1; j < designs.length; j++) {
+      const design1 = designs[i];
+      const design2 = designs[j];
+      
+      const rect1 = getEffectiveRect(design1);
+      const rect2 = getEffectiveRect(design2);
+      
+      // Calculate shared edge length
+      const sharedEdgeLength = calculateSharedEdgeLength(rect1, rect2);
+      totalEdgeSharing += sharedEdgeLength;
+      
+      // Maximum possible sharing would be the minimum of the two perimeters
+      const perimeter1 = 2 * (rect1.width + rect1.height);
+      const perimeter2 = 2 * (rect2.width + rect2.height);
+      maxPossibleSharing += Math.min(perimeter1, perimeter2) / 4; // Rough estimate
+    }
+  }
+  
+  return maxPossibleSharing > 0 ? Math.min(100, (totalEdgeSharing / maxPossibleSharing) * 100) : 0;
+}
+
+/**
+ * Calculate shared edge length between two rectangles
+ */
+function calculateSharedEdgeLength(
+  rect1: { x: number; y: number; width: number; height: number },
+  rect2: { x: number; y: number; width: number; height: number }
+): number {
+  let sharedLength = 0;
+  const tolerance = 0.1; // 0.1mm tolerance for edge alignment
+  
+  // Check if rectangles are adjacent (touching but not overlapping)
+  const rect1Right = rect1.x + rect1.width;
+  const rect1Bottom = rect1.y + rect1.height;
+  const rect2Right = rect2.x + rect2.width;
+  const rect2Bottom = rect2.y + rect2.height;
+  
+  // Right edge of rect1 touches left edge of rect2
+  if (Math.abs(rect1Right - rect2.x) <= tolerance) {
+    const overlapStart = Math.max(rect1.y, rect2.y);
+    const overlapEnd = Math.min(rect1Bottom, rect2Bottom);
+    if (overlapEnd > overlapStart) {
+      sharedLength += overlapEnd - overlapStart;
+    }
+  }
+  
+  // Left edge of rect1 touches right edge of rect2
+  if (Math.abs(rect1.x - rect2Right) <= tolerance) {
+    const overlapStart = Math.max(rect1.y, rect2.y);
+    const overlapEnd = Math.min(rect1Bottom, rect2Bottom);
+    if (overlapEnd > overlapStart) {
+      sharedLength += overlapEnd - overlapStart;
+    }
+  }
+  
+  // Bottom edge of rect1 touches top edge of rect2
+  if (Math.abs(rect1Bottom - rect2.y) <= tolerance) {
+    const overlapStart = Math.max(rect1.x, rect2.x);
+    const overlapEnd = Math.min(rect1Right, rect2Right);
+    if (overlapEnd > overlapStart) {
+      sharedLength += overlapEnd - overlapStart;
+    }
+  }
+  
+  // Top edge of rect1 touches bottom edge of rect2
+  if (Math.abs(rect1.y - rect2Bottom) <= tolerance) {
+    const overlapStart = Math.max(rect1.x, rect2.x);
+    const overlapEnd = Math.min(rect1Right, rect2Right);
+    if (overlapEnd > overlapStart) {
+      sharedLength += overlapEnd - overlapStart;
+    }
+  }
+  
+  return sharedLength;
+}
+
+/**
+ * Calculate cut complexity score based on the number of direction changes in the cut path
+ */
+function calculateCutComplexityScore(designs: (Design | DesignPlacement)[]): number {
+  if (designs.length === 0) return 100;
+  
+  // Sort designs by Y coordinate, then X (simple top-to-bottom, left-to-right cutting order)
+  const sortedDesigns = [...designs].sort((a, b) => {
+    if (Math.abs(a.y - b.y) < 5) { // If roughly same Y level (within 5mm)
+      return a.x - b.x; // Sort by X
+    }
+    return a.y - b.y; // Sort by Y
+  });
+  
+  let directionChanges = 0;
+  let totalDistance = 0;
+  let previousDesign: (Design | DesignPlacement) | null = null;
+  
+  sortedDesigns.forEach(design => {
+    if (previousDesign) {
+      const deltaX = design.x - (previousDesign.x + previousDesign.width);
+      const deltaY = design.y - (previousDesign.y + previousDesign.height);
+      
+      const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+      totalDistance += distance;
+      
+      // Count direction changes (simplified)
+      if (Math.abs(deltaX) > 5 && Math.abs(deltaY) > 5) {
+        directionChanges += 1; // Diagonal move = direction change
+      }
+    }
+    previousDesign = design;
+  });
+  
+  // Simpler scoring: fewer direction changes and shorter distances = higher score
+  const baseScore = Math.max(0, 100 - (directionChanges * 10));
+  const distancePenalty = Math.min(20, totalDistance / 100); // Penalty for long travel distances
+  
+  return Math.max(0, baseScore - distancePenalty);
+}
+
+/**
+ * Calculate estimated cutting time based on perimeter and complexity
+ */
+function calculateEstimatedCutTime(designs: (Design | DesignPlacement)[]): number {
+  let totalPerimeter = 0;
+  let complexityFactor = 1;
+  
+  designs.forEach(design => {
+    const perimeter = 2 * (design.width + design.height);
+    totalPerimeter += perimeter;
+    
+    // Add complexity for rotated designs
+    if (design.rotation && design.rotation !== 0) {
+      complexityFactor += 0.1; // 10% time increase per rotated design
+    }
+  });
+  
+  // Estimate: 1mm of perimeter = 0.01 minutes cutting time (60mm/min cutting speed)
+  const baseCutTime = totalPerimeter * 0.01; // minutes
+  const estimatedTime = baseCutTime * complexityFactor;
+  
+  return estimatedTime;
+}
+
+/**
+ * Calculate production batch score based on size similarity and ink profile grouping
+ */
+function calculateProductionBatchScore(designs: (Design | DesignPlacement)[]): number {
+  if (designs.length <= 1) return 100;
+  
+  // Calculate size variation score (designs with similar sizes are easier to batch)
+  const areas = designs.map(design => design.width * design.height);
+  const avgArea = areas.reduce((sum, area) => sum + area, 0) / areas.length;
+  const sizeVariation = areas.reduce((sum, area) => sum + Math.abs(area - avgArea), 0) / areas.length;
+  const sizeScore = Math.max(0, 100 - (sizeVariation / avgArea) * 100);
+  
+  // Simplified ink profile score (in real implementation, this would analyze actual design colors)
+  const inkProfileScore = 85; // Assume good ink profile batching
+  
+  // Combine scores
+  return (sizeScore * 0.6) + (inkProfileScore * 0.4);
+}
+
+/**
+ * Calculate comprehensive material efficiency metrics with detailed cost breakdown
+ * Enhanced with DTF-specific optimizations and metrics
+ */
+export function calculateEfficiency(
+  designs: Design[], 
+  settings: CanvasSettings,
+  dtfOptions?: DTFOptimizationOptions,
+  placedInstances?: DesignPlacement[]
+): DTFEfficiencyMetrics {
+  // Use placed instances for calculation if available, otherwise use designs
+  const itemsToAnalyze = placedInstances && placedInstances.length > 0 ? placedInstances : designs;
+  
+  // Calculate dimensions based on DTF options
+  let canvasArea: number;
+  let effectiveWidth: number;
+  let effectiveHeight: number;
+  let linearMetersUsed: number | undefined = undefined;
+  
+  if (dtfOptions?.rollMode === "roll") {
+    // Roll mode: use rollWidth, calculate linear meters used
+    effectiveWidth = dtfOptions.rollWidth || settings.width;
+    
+    // Find the maximum Y coordinate + height to determine roll length used
+    let maxY = 0;
+    itemsToAnalyze.forEach(item => {
+      const itemRect = getEffectiveRect(item);
+      maxY = Math.max(maxY, itemRect.y + itemRect.height);
+    });
+    
+    effectiveHeight = maxY; // Height = linear length used
+    linearMetersUsed = effectiveHeight / 1000; // Convert mm to meters
+    canvasArea = effectiveWidth * effectiveHeight;
+  } else {
+    // Sheet mode: use canvas dimensions
+    effectiveWidth = settings.unit === "in" ? inchesToMm(settings.width) : settings.width;
+    effectiveHeight = settings.unit === "in" ? inchesToMm(settings.height) : settings.height;
+    canvasArea = effectiveWidth * effectiveHeight;
+  }
+  
   const totalDesignArea = calculateTotalDesignArea(designs);
   const utilization = canvasArea > 0 ? (totalDesignArea / canvasArea) * 100 : 0;
   const wasteArea = Math.max(0, canvasArea - totalDesignArea);
@@ -184,6 +431,13 @@ export function calculateEfficiency(designs: Design[], settings: CanvasSettings)
     topQuantityDesigns,
   };
 
+  // Calculate DTF-specific metrics
+  const grainAlignmentScore = calculateGrainAlignmentScore(itemsToAnalyze, dtfOptions);
+  const adjacencyScore = calculateAdjacencyScore(itemsToAnalyze);
+  const cutComplexityScore = calculateCutComplexityScore(itemsToAnalyze);
+  const estimatedCutTime = calculateEstimatedCutTime(itemsToAnalyze);
+  const productionBatchScore = calculateProductionBatchScore(itemsToAnalyze);
+
   return {
     utilization,
     usedArea: totalDesignArea,
@@ -201,6 +455,14 @@ export function calculateEfficiency(designs: Design[], settings: CanvasSettings)
     costBreakdown,
     inkCoverage,
     quantityAnalysis,
+    
+    // DTF-specific metrics
+    linearMetersUsed, // undefined for sheet mode, meters for roll mode
+    cutComplexityScore,
+    adjacencyScore,
+    grainAlignmentScore,
+    estimatedCutTime,
+    productionBatchScore,
   };
 }
 
