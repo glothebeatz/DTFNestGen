@@ -1438,8 +1438,10 @@ export default function DTFNesting() {
         warningsSummary={warningsSummary}
         placedInstances={placedInstances}
         onDesignUpdate={(designId, updates) => {
-          // Handle design updates
+          handleDesignPlacementChange(designId, updates);
         }}
+        onDesignDelete={handleDesignDelete}
+        onDesignDuplicate={handleDesignDuplicate}
       />
 
       {/* Algorithm Comparison Modal */}

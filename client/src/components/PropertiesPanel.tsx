@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Image, Minus, Plus, RotateCw, Trash2, PiggyBank, AlertTriangle, AlertCircle, AlertOctagon } from "lucide-react";
+import { Image, Minus, Plus, RotateCw, Trash2, Copy, PiggyBank, AlertTriangle, AlertCircle, AlertOctagon } from "lucide-react";
 import type { Design } from "@shared/schema";
 import type { EfficiencyMetrics, WarningsSummary, DesignPlacement } from "@/types/dtf";
 
@@ -12,6 +12,8 @@ interface PropertiesPanelProps {
   warningsSummary?: WarningsSummary;
   placedInstances: DesignPlacement[];
   onDesignUpdate: (designId: string, updates: Partial<Design>) => void;
+  onDesignDelete: (designId: string) => void;
+  onDesignDuplicate: (designId: string) => void;
 }
 
 export default function PropertiesPanel({ 
@@ -19,7 +21,9 @@ export default function PropertiesPanel({
   efficiencyMetrics, 
   warningsSummary,
   placedInstances,
-  onDesignUpdate 
+  onDesignUpdate,
+  onDesignDelete,
+  onDesignDuplicate
 }: PropertiesPanelProps) {
   
   const handlePositionChange = (axis: 'x' | 'y', value: string) => {
@@ -281,6 +285,33 @@ export default function PropertiesPanel({
                     ${calculateTotalDesignValue(selectedDesign, efficiencyMetrics, placedInstances).toFixed(2)}
                   </span>
                 </div>
+              </div>
+            </div>
+            
+            {/* Design Management Controls */}
+            <div>
+              <Label className="text-xs text-muted-foreground mb-2 block">Design Management</Label>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex-1 h-8 text-xs"
+                  onClick={() => onDesignDuplicate(selectedDesign.id)}
+                  data-testid="button-duplicate-design"
+                >
+                  <Copy className="w-3 h-3 mr-1" />
+                  Duplicate
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="flex-1 h-8 text-xs"
+                  onClick={() => onDesignDelete(selectedDesign.id)}
+                  data-testid="button-delete-design"
+                >
+                  <Trash2 className="w-3 h-3 mr-1" />
+                  Delete
+                </Button>
               </div>
             </div>
           </div>
