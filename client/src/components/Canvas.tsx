@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { ZoomIn, ZoomOut, Home, Maximize, FileText, FolderOpen, Bot } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ZoomIn, ZoomOut, Home, Maximize, FileText, FolderOpen, Bot, ChevronDown, Settings } from "lucide-react";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
 import type { Design } from "@shared/schema";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
@@ -851,15 +854,90 @@ export default function Canvas({
             Upload Designs
           </Button>
           <div className="h-4 w-px bg-border"></div>
-          <Button 
-            className="bg-orange-500 hover:bg-orange-600 text-white shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105" 
-            onClick={handleAutoNest}
-            disabled={placedInstances.length === 0}
-            data-testid="button-auto-nest"
-          >
-            <Bot className="w-4 h-4 mr-2" />
-            Auto-Nest
-          </Button>
+          
+          {/* Auto-Nest Controls Group */}
+          <div className="flex items-center gap-2">
+            {/* Algorithm Selection */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  className="h-9 px-3 gap-1"
+                  data-testid="dropdown-algorithm"
+                >
+                  <Settings className="w-4 h-4" />
+                  {settings.algorithm === 'bottom-left' ? 'Bottom-Left' :
+                   settings.algorithm === 'best-fit' ? 'Best Fit' :
+                   settings.algorithm === 'first-fit' ? 'First Fit' : 'Algorithm'}
+                  <ChevronDown className="w-3 h-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem 
+                  onClick={() => onSettingsChange({ algorithm: 'bottom-left' })}
+                  data-testid="algorithm-bottom-left"
+                  className={settings.algorithm === 'bottom-left' ? 'bg-accent' : ''}
+                >
+                  <div className="flex flex-col">
+                    <span className="font-medium">Bottom-Left Fill</span>
+                    <span className="text-xs text-muted-foreground">Fast, good for simple layouts</span>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem 
+                  onClick={() => onSettingsChange({ algorithm: 'best-fit' })}
+                  data-testid="algorithm-best-fit"
+                  className={settings.algorithm === 'best-fit' ? 'bg-accent' : ''}
+                >
+                  <div className="flex flex-col">
+                    <span className="font-medium">Best Fit Decreasing</span>
+                    <span className="text-xs text-muted-foreground">Higher efficiency, slower</span>
+                  </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem 
+                  onClick={() => onSettingsChange({ algorithm: 'first-fit' })}
+                  data-testid="algorithm-first-fit"
+                  className={settings.algorithm === 'first-fit' ? 'bg-accent' : ''}
+                >
+                  <div className="flex flex-col">
+                    <span className="font-medium">First Fit Decreasing</span>
+                    <span className="text-xs text-muted-foreground">Balanced speed and quality</span>
+                  </div>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            
+            {/* Spacing Control */}
+            <div className="flex items-center gap-1">
+              <Label htmlFor="spacing-input" className="text-xs text-muted-foreground whitespace-nowrap">
+                Gap:
+              </Label>
+              <Input
+                id="spacing-input"
+                type="number"
+                min="0"
+                max="50"
+                step="0.5"
+                value={settings.spacing}
+                onChange={(e) => onSettingsChange({ spacing: parseFloat(e.target.value) || 0 })}
+                className="w-16 h-9 text-sm"
+                data-testid="input-spacing"
+              />
+              <span className="text-xs text-muted-foreground">{settings.unit}</span>
+            </div>
+            
+            {/* Auto-Nest Button */}
+            <Button 
+              className="bg-orange-500 hover:bg-orange-600 text-white shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105" 
+              onClick={handleAutoNest}
+              disabled={designs.length === 0}
+              data-testid="button-auto-nest"
+            >
+              <Bot className="w-4 h-4 mr-2" />
+              Auto-Nest
+            </Button>
+          </div>
+          
           <div className="h-4 w-px bg-border"></div>
           <Button 
             className="bg-success hover:bg-success/90" 
