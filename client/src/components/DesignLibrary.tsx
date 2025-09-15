@@ -504,19 +504,25 @@ export default function DesignLibrary({
       </div>
 
       {/* Upload Zone with Advanced Settings */}
-      <div className="mb-4">
+      <div className="mb-6">
         <div 
           className={`
-            rounded-lg p-4 text-center border-2 border-dashed transition-colors
-            ${isDragOver ? 'border-primary bg-primary/5' : 'border-border'}
+            rounded-lg p-6 text-center border-2 border-dashed transition-all duration-200 cursor-pointer hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-900/20
+            ${isDragOver ? 'border-orange-500 bg-orange-50 dark:bg-orange-900/30 scale-102' : 'border-gray-300 dark:border-gray-600 bg-gray-50/50 dark:bg-gray-800/50'}
           `}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
+          onClick={handleFileSelect}
           data-testid="upload-zone"
         >
-          <CloudUpload className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground mb-2">Drag & drop files here</p>
+          <div className="flex flex-col items-center">
+            <div className="p-3 bg-orange-100 dark:bg-orange-900/30 rounded-full mb-3">
+              <CloudUpload className="w-8 h-8 text-orange-600 dark:text-orange-400" />
+            </div>
+            <h4 className="font-semibold text-gray-900 dark:text-white mb-1">Upload Your Designs</h4>
+            <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">Drag & drop PNG, JPG, or SVG files here or click to browse</p>
+          </div>
           
           {/* Upload Settings */}
           <div className="grid grid-cols-3 gap-2 mb-3 max-w-md mx-auto">

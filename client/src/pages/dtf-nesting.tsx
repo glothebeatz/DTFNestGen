@@ -1198,25 +1198,36 @@ export default function DTFNesting() {
         />
 
         {/* Design Library & Layout Templates */}
-        <div className="flex-1 overflow-hidden">
+        <div className="flex-1 overflow-y-auto">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="h-full flex flex-col">
-            <TabsList className="grid w-full grid-cols-2 mx-4 mt-2 relative z-10">
+            <TabsList className="grid w-full grid-cols-2 mx-4 mt-2 mb-3 relative z-10">
               <TabsTrigger 
                 value="designs" 
                 data-testid="tab-designs"
-                className="cursor-pointer"
+                className="cursor-pointer flex items-center gap-2"
               >
+                <FileImage className="w-4 h-4" />
                 Designs
               </TabsTrigger>
               <TabsTrigger 
                 value="templates" 
                 data-testid="tab-templates"
-                className="cursor-pointer"
+                className="cursor-pointer flex items-center gap-2"
               >
+                <Layers className="w-4 h-4" />
                 Templates
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="designs" className="flex-1 overflow-hidden mt-2">
+            <TabsContent value="designs" className="flex-1 overflow-y-auto mt-0 px-2">
+              <div className="mb-4 p-3 bg-orange-50 dark:bg-orange-900/20 rounded-lg border border-orange-200 dark:border-orange-800">
+                <div className="flex items-center gap-2 text-orange-700 dark:text-orange-300 font-medium mb-1">
+                  <Plus className="w-4 h-4" />
+                  Upload Your Designs
+                </div>
+                <p className="text-sm text-orange-600 dark:text-orange-400">
+                  Drag & drop images or click browse to add designs for nesting optimization
+                </p>
+              </div>
               <DesignLibrary 
                 projectId={currentProject?.id}
                 designs={designs}
@@ -1224,7 +1235,7 @@ export default function DTFNesting() {
                 selectedDesignId={selectedDesignId}
               />
             </TabsContent>
-            <TabsContent value="templates" className="flex-1 overflow-hidden mt-2 px-4">
+            <TabsContent value="templates" className="flex-1 overflow-y-auto mt-0 px-4">
               <LayoutTemplates
                 currentProject={currentProject}
                 canvasSettings={canvasSettings}

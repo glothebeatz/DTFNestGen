@@ -567,7 +567,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         updates.totalCost = materialCost + laborCost;
         
         if (updates.sellingPrice !== undefined) {
-          updates.profitMargin = updates.sellingPrice - updates.totalCost;
+          updates.profitMargin = (updates.sellingPrice || 0) - (updates.totalCost || 0);
         }
       }
       

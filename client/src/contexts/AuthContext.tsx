@@ -103,9 +103,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       return response.json();
     },
     onSuccess: (data) => {
-      if (data.sessionToken) {
+      if (data.sessionToken && data.user) {
         setStoredToken(data.sessionToken);
         setUser(data.user);
+        // Force immediate re-fetch to ensure auth state is synced
+        queryClient.setQueryData(["/api/auth/me"], { user: data.user });
         queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       }
     },
