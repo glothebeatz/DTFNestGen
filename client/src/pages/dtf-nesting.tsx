@@ -703,11 +703,10 @@ export default function DTFNesting() {
       for (const file of validFiles) {
         const formData = new FormData();
         formData.append('file', file);
-        formData.append('projectId', currentProject.id);
         formData.append('category', 'uncategorized');
         formData.append('fileSize', file.size.toString());
 
-        const response = await fetch('/api/designs/upload', {
+        const response = await fetch(`/api/projects/${currentProject.id}/designs`, {
           method: 'POST',
           body: formData
         });

@@ -94,6 +94,14 @@ function Router() {
             )} 
           />
           <Route 
+            path="/dtf-nesting" 
+            component={() => (
+              <ProtectedRoute>
+                <DTFNesting />
+              </ProtectedRoute>
+            )} 
+          />
+          <Route 
             path="/jobs" 
             component={() => (
               <ProtectedRoute>
