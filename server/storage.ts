@@ -5,10 +5,26 @@ import { drizzle } from "drizzle-orm/neon-http";
 import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
-  // User methods
+  // User authentication methods
   getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
+  getUserByUsername(username: string): Promise<User | undefined>; // Legacy support
   createUser(user: InsertUser): Promise<User>;
+  updateUser(id: string, user: Partial<User>): Promise<User | undefined>;
+  
+  // Session management methods
+  getUserBySessionToken(token: string): Promise<User | undefined>;
+  updateUserSession(id: string, sessionToken: string, sessionExpiry: Date): Promise<User | undefined>;
+  clearUserSession(id: string): Promise<boolean>;
+  
+  // Password reset methods
+  setPasswordResetToken(email: string, token: string, expiry: Date): Promise<boolean>;
+  getUserByPasswordResetToken(token: string): Promise<User | undefined>;
+  clearPasswordResetToken(userId: string): Promise<boolean>;
+  
+  // Email verification methods
+  setEmailVerificationToken(userId: string, token: string): Promise<boolean>;
+  verifyUserEmail(token: string): Promise<User | undefined>;
   
   // Project methods
   getProject(id: string): Promise<Project | undefined>;
@@ -77,16 +93,122 @@ export class MemStorage implements IStorage {
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
+    // Legacy method - now searches by email since schema uses email-based auth
     return Array.from(this.users.values()).find(
-      (user) => user.username === username,
+      (user) => user.email === username,
     );
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
     const id = randomUUID();
-    const user: User = { ...insertUser, id };
+    const now = new Date();
+    const user: User = { 
+      ...insertUser,
+      // Convert undefined to null for optional fields to match User type
+      monthlyDTFVolume: insertUser.monthlyDTFVolume ?? null,
+      currentChallenges: insertUser.currentChallenges ?? null,
+      id,
+      emailVerified: false,
+      emailVerificationToken: null,
+      passwordResetToken: null,
+      passwordResetTokenExpiry: null,
+      planType: "trial",
+      trialStartDate: now,
+      trialEndDate: new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000), // 14 days trial
+      subscriptionStatus: "trial",
+      hasCompletedOnboarding: false,
+      designsProcessed: 0,
+      materialSavedCm2: 0,
+      moneySavedAmount: 0,
+      lastLoginAt: null,
+      sessionToken: null,
+      sessionExpiry: null,
+      createdAt: now,
+      updatedAt: now
+    };
     this.users.set(id, user);
     return user;
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    return Array.from(this.users.values()).find(
+      (user) => user.email === email,
+    );
+  }
+
+  async updateUser(id: string, updates: Partial<User>): Promise<User | undefined> {
+    const existing = this.users.get(id);
+    if (!existing) return undefined;
+    
+    const updated: User = { 
+      ...existing, 
+      ...updates, 
+      updatedAt: new Date()
+    };
+    this.users.set(id, updated);
+    return updated;
+  }
+
+  // Session management methods
+  async getUserBySessionToken(token: string): Promise<User | undefined> {
+    return Array.from(this.users.values()).find(
+      (user) => user.sessionToken === token && user.sessionExpiry && user.sessionExpiry > new Date(),
+    );
+  }
+
+  async updateUserSession(id: string, sessionToken: string, sessionExpiry: Date): Promise<User | undefined> {
+    return this.updateUser(id, { sessionToken, sessionExpiry, lastLoginAt: new Date() });
+  }
+
+  async clearUserSession(id: string): Promise<boolean> {
+    const updated = await this.updateUser(id, { sessionToken: null, sessionExpiry: null });
+    return updated !== undefined;
+  }
+
+  // Password reset methods
+  async setPasswordResetToken(email: string, token: string, expiry: Date): Promise<boolean> {
+    const user = await this.getUserByEmail(email);
+    if (!user) return false;
+    
+    const updated = await this.updateUser(user.id, {
+      passwordResetToken: token,
+      passwordResetTokenExpiry: expiry
+    });
+    return updated !== undefined;
+  }
+
+  async getUserByPasswordResetToken(token: string): Promise<User | undefined> {
+    return Array.from(this.users.values()).find(
+      (user) => user.passwordResetToken === token && 
+                user.passwordResetTokenExpiry && 
+                user.passwordResetTokenExpiry > new Date(),
+    );
+  }
+
+  async clearPasswordResetToken(userId: string): Promise<boolean> {
+    const updated = await this.updateUser(userId, {
+      passwordResetToken: null,
+      passwordResetTokenExpiry: null
+    });
+    return updated !== undefined;
+  }
+
+  // Email verification methods
+  async setEmailVerificationToken(userId: string, token: string): Promise<boolean> {
+    const updated = await this.updateUser(userId, { emailVerificationToken: token });
+    return updated !== undefined;
+  }
+
+  async verifyUserEmail(token: string): Promise<User | undefined> {
+    const user = Array.from(this.users.values()).find(
+      (user) => user.emailVerificationToken === token,
+    );
+    if (!user) return undefined;
+    
+    return this.updateUser(user.id, {
+      emailVerified: true,
+      emailVerificationToken: null
+    });
   }
 
   async getProject(id: string): Promise<Project | undefined> {
@@ -444,13 +566,105 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    const result = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    // Legacy method - now searches by email since schema uses email-based auth
+    const result = await db.select().from(users).where(eq(users.email, username)).limit(1);
     return result[0];
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const result = await db.insert(users).values(insertUser).returning();
+    // Handle optional field type conversion from undefined to null
+    const userData = {
+      ...insertUser,
+      monthlyDTFVolume: insertUser.monthlyDTFVolume ?? null,
+      currentChallenges: insertUser.currentChallenges ?? null
+    };
+    const result = await db.insert(users).values(userData).returning();
     return result[0];
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const result = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    return result[0];
+  }
+
+  async updateUser(id: string, updates: Partial<User>): Promise<User | undefined> {
+    const result = await db
+      .update(users)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(users.id, id))
+      .returning();
+    return result[0];
+  }
+
+  // Session management methods
+  async getUserBySessionToken(token: string): Promise<User | undefined> {
+    const result = await db.select().from(users)
+      .where(eq(users.sessionToken, token))
+      .limit(1);
+    const user = result[0];
+    if (!user || !user.sessionExpiry || user.sessionExpiry <= new Date()) {
+      return undefined;
+    }
+    return user;
+  }
+
+  async updateUserSession(id: string, sessionToken: string, sessionExpiry: Date): Promise<User | undefined> {
+    return this.updateUser(id, { sessionToken, sessionExpiry, lastLoginAt: new Date() });
+  }
+
+  async clearUserSession(id: string): Promise<boolean> {
+    const updated = await this.updateUser(id, { sessionToken: null, sessionExpiry: null });
+    return updated !== undefined;
+  }
+
+  // Password reset methods
+  async setPasswordResetToken(email: string, token: string, expiry: Date): Promise<boolean> {
+    const user = await this.getUserByEmail(email);
+    if (!user) return false;
+    
+    const updated = await this.updateUser(user.id, {
+      passwordResetToken: token,
+      passwordResetTokenExpiry: expiry
+    });
+    return updated !== undefined;
+  }
+
+  async getUserByPasswordResetToken(token: string): Promise<User | undefined> {
+    const result = await db.select().from(users)
+      .where(eq(users.passwordResetToken, token))
+      .limit(1);
+    const user = result[0];
+    if (!user || !user.passwordResetTokenExpiry || user.passwordResetTokenExpiry <= new Date()) {
+      return undefined;
+    }
+    return user;
+  }
+
+  async clearPasswordResetToken(userId: string): Promise<boolean> {
+    const updated = await this.updateUser(userId, {
+      passwordResetToken: null,
+      passwordResetTokenExpiry: null
+    });
+    return updated !== undefined;
+  }
+
+  // Email verification methods
+  async setEmailVerificationToken(userId: string, token: string): Promise<boolean> {
+    const updated = await this.updateUser(userId, { emailVerificationToken: token });
+    return updated !== undefined;
+  }
+
+  async verifyUserEmail(token: string): Promise<User | undefined> {
+    const result = await db.select().from(users)
+      .where(eq(users.emailVerificationToken, token))
+      .limit(1);
+    const user = result[0];
+    if (!user) return undefined;
+    
+    return this.updateUser(user.id, {
+      emailVerified: true,
+      emailVerificationToken: null
+    });
   }
 
   // Project methods

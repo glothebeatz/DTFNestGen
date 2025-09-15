@@ -1,15 +1,251 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema, insertJobSchema, updateJobSchema, jobStatusUpdateSchema, insertLayoutTemplateSchema } from "@shared/schema";
+import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema, insertJobSchema, updateJobSchema, jobStatusUpdateSchema, insertLayoutTemplateSchema, insertUserSchema, loginUserSchema, requestPasswordResetSchema, resetPasswordSchema } from "@shared/schema";
 import multer from "multer";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { randomUUID } from "crypto";
 
 const upload = multer({ 
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
 });
 
+// JWT secret for session tokens
+const JWT_SECRET = process.env.SESSION_SECRET || "dtf-nesting-secret-key";
+
+// Authentication middleware
+const authenticateToken = async (req: any, res: any, next: any) => {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1];
+
+  if (!token) {
+    return res.status(401).json({ message: "Access token required" });
+  }
+
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const user = await storage.getUserBySessionToken(token);
+    
+    if (!user) {
+      return res.status(401).json({ message: "Invalid or expired session" });
+    }
+    
+    req.user = user;
+    next();
+  } catch (error) {
+    return res.status(403).json({ message: "Invalid token" });
+  }
+};
+
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Authentication routes
+  
+  // User registration with business information
+  app.post("/api/auth/register", async (req, res) => {
+    try {
+      const validatedData = insertUserSchema.parse(req.body);
+      
+      // Check if user already exists
+      const existingUser = await storage.getUserByEmail(validatedData.email);
+      if (existingUser) {
+        return res.status(400).json({ message: "Email already registered" });
+      }
+      
+      // Hash password
+      const hashedPassword = await bcrypt.hash(validatedData.password, 12);
+      
+      // Create user with business information
+      const user = await storage.createUser({
+        ...validatedData,
+        password: hashedPassword,
+      });
+      
+      // Generate email verification token
+      const verificationToken = randomUUID();
+      await storage.setEmailVerificationToken(user.id, verificationToken);
+      
+      // Create session token
+      const sessionToken = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+      const sessionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+      
+      await storage.updateUserSession(user.id, sessionToken, sessionExpiry);
+      
+      // Return user without password and tokens
+      const { password, emailVerificationToken, passwordResetToken, sessionToken: token, ...safeUser } = user;
+      
+      res.status(201).json({
+        user: safeUser,
+        sessionToken,
+        message: "Registration successful! Please verify your email to activate all features."
+      });
+    } catch (error: any) {
+      console.error("Registration error:", error);
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid registration data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Registration failed" });
+    }
+  });
+  
+  // User login with email/password
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const validatedData = loginUserSchema.parse(req.body);
+      
+      // Find user by email
+      const user = await storage.getUserByEmail(validatedData.email);
+      if (!user) {
+        return res.status(401).json({ message: "Invalid email or password" });
+      }
+      
+      // Verify password
+      const isPasswordValid = await bcrypt.compare(validatedData.password, user.password);
+      if (!isPasswordValid) {
+        return res.status(401).json({ message: "Invalid email or password" });
+      }
+      
+      // Create session token
+      const sessionToken = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+      const sessionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+      
+      await storage.updateUserSession(user.id, sessionToken, sessionExpiry);
+      
+      // Return user without password and tokens
+      const { password, emailVerificationToken, passwordResetToken, sessionToken: token, ...safeUser } = user;
+      
+      res.json({
+        user: safeUser,
+        sessionToken,
+        message: "Login successful"
+      });
+    } catch (error: any) {
+      console.error("Login error:", error);
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid login data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Login failed" });
+    }
+  });
+  
+  // Get current user profile
+  app.get("/api/auth/me", authenticateToken, async (req: any, res) => {
+    try {
+      const { password, emailVerificationToken, passwordResetToken, sessionToken, ...safeUser } = req.user;
+      res.json(safeUser);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch user profile" });
+    }
+  });
+  
+  // Update user profile
+  app.put("/api/auth/me", authenticateToken, async (req: any, res) => {
+    try {
+      const updates = req.body;
+      
+      // Don't allow updating sensitive fields
+      delete updates.id;
+      delete updates.password;
+      delete updates.emailVerified;
+      delete updates.emailVerificationToken;
+      delete updates.passwordResetToken;
+      delete updates.sessionToken;
+      delete updates.createdAt;
+      
+      const updatedUser = await storage.updateUser(req.user.id, updates);
+      if (!updatedUser) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      
+      const { password, emailVerificationToken, passwordResetToken, sessionToken, ...safeUser } = updatedUser;
+      res.json(safeUser);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update profile" });
+    }
+  });
+  
+  // Logout
+  app.post("/api/auth/logout", authenticateToken, async (req: any, res) => {
+    try {
+      await storage.clearUserSession(req.user.id);
+      res.json({ message: "Logged out successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Logout failed" });
+    }
+  });
+  
+  // Request password reset
+  app.post("/api/auth/reset-password-request", async (req, res) => {
+    try {
+      const validatedData = requestPasswordResetSchema.parse(req.body);
+      
+      const user = await storage.getUserByEmail(validatedData.email);
+      if (!user) {
+        // Don't reveal if email exists
+        return res.json({ message: "If the email exists, a reset link has been sent" });
+      }
+      
+      // Generate reset token
+      const resetToken = randomUUID();
+      const resetExpiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+      
+      await storage.setPasswordResetToken(validatedData.email, resetToken, resetExpiry);
+      
+      // In a real app, send email here
+      console.log(`Password reset token for ${validatedData.email}: ${resetToken}`);
+      
+      res.json({ message: "If the email exists, a reset link has been sent" });
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid email format" });
+      }
+      res.status(500).json({ message: "Password reset request failed" });
+    }
+  });
+  
+  // Reset password with token
+  app.post("/api/auth/reset-password", async (req, res) => {
+    try {
+      const validatedData = resetPasswordSchema.parse(req.body);
+      
+      const user = await storage.getUserByPasswordResetToken(validatedData.token);
+      if (!user) {
+        return res.status(400).json({ message: "Invalid or expired reset token" });
+      }
+      
+      // Hash new password
+      const hashedPassword = await bcrypt.hash(validatedData.password, 12);
+      
+      // Update password and clear reset token
+      await storage.updateUser(user.id, { password: hashedPassword });
+      await storage.clearPasswordResetToken(user.id);
+      
+      res.json({ message: "Password reset successfully" });
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid reset data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Password reset failed" });
+    }
+  });
+  
+  // Verify email
+  app.post("/api/auth/verify-email/:token", async (req, res) => {
+    try {
+      const { token } = req.params;
+      
+      const user = await storage.verifyUserEmail(token);
+      if (!user) {
+        return res.status(400).json({ message: "Invalid or expired verification token" });
+      }
+      
+      res.json({ message: "Email verified successfully" });
+    } catch (error) {
+      res.status(500).json({ message: "Email verification failed" });
+    }
+  });
+
   // Project routes
   app.get("/api/projects", async (req, res) => {
     try {
