@@ -83,6 +83,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const fileData = req.file.buffer.toString('base64');
+      
+      // Parse tags from comma-separated string to array
+      const parseTags = (tagsString: string | undefined): string[] => {
+        if (!tagsString || tagsString.trim() === '') return [];
+        return tagsString.split(',')
+          .map(tag => tag.trim())
+          .filter(tag => tag.length > 0);
+      };
+
       const designData = {
         projectId: req.params.projectId,
         name: req.body.name || req.file.originalname,
@@ -93,7 +102,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         y: parseFloat(req.body.y) || 0,
         rotation: parseInt(req.body.rotation) || 0,
         copies: parseInt(req.body.copies) || 1,
-        fileData
+        fileData,
+        
+        // Advanced Design Library fields
+        category: req.body.category || "uncategorized",
+        tags: parseTags(req.body.tags),
+        customerName: req.body.customerName || null,
+        projectType: req.body.projectType || "standard",
+        version: 1,
+        originalDesignId: null,
+        usageCount: 0,
+        fileSize: req.file.size || null,
+        colorCount: null,
+        complexity: req.body.complexity || "medium"
       };
 
       const validatedData = insertDesignSchema.parse(designData);

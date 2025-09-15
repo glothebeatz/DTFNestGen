@@ -35,7 +35,27 @@ export const designs = pgTable("designs", {
   rotation: integer("rotation").notNull().default(0), // Legacy - for backward compatibility
   copies: integer("copies").notNull().default(1), // Legacy - for backward compatibility
   fileData: text("file_data"), // base64 encoded image data
+  
+  // Advanced Design Library features
+  category: text("category").default("uncategorized"), // e.g., "logos", "text", "graphics", "customer-specific"
+  tags: jsonb("tags").default([]), // Array of tags for flexible categorization
+  customerName: text("customer_name"), // Customer association for business management
+  projectType: text("project_type").default("standard"), // e.g., "standard", "rush", "bulk", "repeat"
+  version: integer("version").notNull().default(1), // Version tracking for design modifications
+  originalDesignId: varchar("original_design_id"), // Reference to original design for versioning
+  
+  // Analytics and usage tracking
+  usageCount: integer("usage_count").notNull().default(0), // How many times this design has been used
+  lastUsedAt: timestamp("last_used_at"), // When this design was last used in a layout
+  averageQuantity: real("average_quantity").default(1), // Average copies per usage for analytics
+  
+  // Design metadata for search and analysis
+  fileSize: integer("file_size"), // File size in bytes
+  colorCount: integer("color_count"), // Estimated number of colors (for ink cost estimation)
+  complexity: text("complexity").default("medium"), // "simple", "medium", "complex" for processing estimates
+  
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
 // New table for design placements (instances) - separates designs from their placements
@@ -65,6 +85,8 @@ export const insertProjectSchema = createInsertSchema(projects).omit({
 export const insertDesignSchema = createInsertSchema(designs).omit({
   id: true,
   createdAt: true,
+}).extend({
+  tags: z.array(z.string()).optional().default([]),
 });
 
 export const insertDesignPlacementSchema = createInsertSchema(designPlacements).omit({
@@ -77,6 +99,8 @@ export type User = typeof users.$inferSelect;
 export type InsertProject = z.infer<typeof insertProjectSchema>;
 export type Project = typeof projects.$inferSelect;
 export type InsertDesign = z.infer<typeof insertDesignSchema>;
-export type Design = typeof designs.$inferSelect;
+export type Design = typeof designs.$inferSelect & {
+  tags?: string[] | null;
+};
 export type InsertDesignPlacement = z.infer<typeof insertDesignPlacementSchema>;
 export type DesignPlacement = typeof designPlacements.$inferSelect;
