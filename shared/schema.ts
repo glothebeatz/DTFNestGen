@@ -71,6 +71,45 @@ export const designPlacements = pgTable("design_placements", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+// Job Queue Management System
+export const jobs = pgTable("jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").references(() => projects.id).notNull(),
+  name: text("name").notNull(),
+  customerName: text("customer_name").notNull(),
+  customerEmail: text("customer_email"),
+  customerPhone: text("customer_phone"),
+  
+  // Job specifications
+  priority: text("priority").notNull().default("normal"), // "low", "normal", "high", "urgent"
+  status: text("status").notNull().default("pending"), // "pending", "in-progress", "printing", "finished", "delivered", "cancelled"
+  jobType: text("job_type").notNull().default("standard"), // "standard", "rush", "bulk", "repeat"
+  
+  // Production details
+  totalDesigns: integer("total_designs").notNull().default(0),
+  totalPieces: integer("total_pieces").notNull().default(0),
+  estimatedMaterialCost: real("estimated_material_cost").default(0),
+  estimatedLaborCost: real("estimated_labor_cost").default(0),
+  totalCost: real("total_cost").default(0),
+  sellingPrice: real("selling_price").default(0),
+  profitMargin: real("profit_margin").default(0),
+  
+  // Timing
+  estimatedDuration: integer("estimated_duration"), // minutes
+  dueDate: timestamp("due_date"),
+  startedAt: timestamp("started_at"),
+  completedAt: timestamp("completed_at"),
+  deliveredAt: timestamp("delivered_at"),
+  
+  // Additional details
+  notes: text("notes"),
+  specialInstructions: text("special_instructions"),
+  assignedOperator: text("assigned_operator"),
+  
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
@@ -100,7 +139,37 @@ export type InsertProject = z.infer<typeof insertProjectSchema>;
 export type Project = typeof projects.$inferSelect;
 export type InsertDesign = z.infer<typeof insertDesignSchema>;
 export type Design = typeof designs.$inferSelect & {
-  tags?: string[] | null;
+  tags: string[];
 };
 export type InsertDesignPlacement = z.infer<typeof insertDesignPlacementSchema>;
 export type DesignPlacement = typeof designPlacements.$inferSelect;
+
+export const insertJobSchema = createInsertSchema(jobs).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+// Job update schema for PUT operations - allows partial updates
+export const updateJobSchema = insertJobSchema.partial().extend({
+  // Prevent updating these system-managed fields
+  startedAt: z.never().optional(),
+  completedAt: z.never().optional(),
+  deliveredAt: z.never().optional(),
+}).omit({
+  startedAt: true,
+  completedAt: true,
+  deliveredAt: true,
+});
+
+// Job status update schema for PATCH operations with strict validation
+export const jobStatusUpdateSchema = z.object({
+  status: z.enum(["pending", "in-progress", "printing", "finished", "delivered", "cancelled"], {
+    errorMap: () => ({ message: "Status must be one of: pending, in-progress, printing, finished, delivered, cancelled" })
+  })
+});
+
+export type InsertJob = z.infer<typeof insertJobSchema>;
+export type UpdateJob = z.infer<typeof updateJobSchema>;
+export type JobStatusUpdate = z.infer<typeof jobStatusUpdateSchema>;
+export type Job = typeof jobs.$inferSelect;

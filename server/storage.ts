@@ -1,8 +1,8 @@
-import { type User, type InsertUser, type Project, type InsertProject, type Design, type InsertDesign, type DesignPlacement, type InsertDesignPlacement, users, projects, designs, designPlacements } from "@shared/schema";
+import { type User, type InsertUser, type Project, type InsertProject, type Design, type InsertDesign, type DesignPlacement, type InsertDesignPlacement, type Job, type InsertJob, users, projects, designs, designPlacements, jobs } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -32,6 +32,16 @@ export interface IStorage {
   updateDesignPlacement(id: string, placement: Partial<DesignPlacement>): Promise<DesignPlacement | undefined>;
   deleteDesignPlacement(id: string): Promise<boolean>;
   deleteDesignPlacementsByProject(projectId: string): Promise<boolean>;
+  
+  // Job Queue Management methods
+  getJob(id: string): Promise<Job | undefined>;
+  getJobs(): Promise<Job[]>;
+  getJobsByStatus(status: string): Promise<Job[]>;
+  getJobsByPriority(priority: string): Promise<Job[]>;
+  createJob(job: InsertJob): Promise<Job>;
+  updateJob(id: string, job: Partial<Job>): Promise<Job | undefined>;
+  deleteJob(id: string): Promise<boolean>;
+  updateJobStatus(id: string, status: string): Promise<Job | undefined>;
 }
 
 export class MemStorage implements IStorage {
@@ -39,12 +49,14 @@ export class MemStorage implements IStorage {
   private projects: Map<string, Project>;
   private designs: Map<string, Design>;
   private designPlacements: Map<string, DesignPlacement>;
+  private jobs: Map<string, Job>;
 
   constructor() {
     this.users = new Map();
     this.projects = new Map();
     this.designs = new Map();
     this.designPlacements = new Map();
+    this.jobs = new Map();
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -118,16 +130,30 @@ export class MemStorage implements IStorage {
 
   async createDesign(insertDesign: InsertDesign): Promise<Design> {
     const id = randomUUID();
+    const now = new Date();
     const design: Design = { 
       ...insertDesign,
-      x: insertDesign.x || 0,
-      y: insertDesign.y || 0,
-      rotation: insertDesign.rotation || 0,
-      copies: insertDesign.copies || 1,
-      fileData: insertDesign.fileData || null,
-      projectId: insertDesign.projectId || null,
+      x: insertDesign.x ?? 0,
+      y: insertDesign.y ?? 0,
+      rotation: insertDesign.rotation ?? 0,
+      copies: insertDesign.copies ?? 1,
+      fileData: insertDesign.fileData ?? null,
+      projectId: insertDesign.projectId ?? null,
+      customerName: insertDesign.customerName ?? null,
+      category: insertDesign.category ?? null,
+      projectType: insertDesign.projectType ?? null,
+      version: insertDesign.version ?? 1,
+      originalDesignId: insertDesign.originalDesignId ?? null,
+      usageCount: insertDesign.usageCount ?? 0,
+      lastUsedAt: insertDesign.lastUsedAt ?? null,
+      averageQuantity: insertDesign.averageQuantity ?? null,
+      fileSize: insertDesign.fileSize ?? null,
+      colorCount: insertDesign.colorCount ?? null,
+      complexity: insertDesign.complexity ?? null,
+      tags: Array.isArray(insertDesign.tags) ? insertDesign.tags : [],
       id,
-      createdAt: new Date()
+      createdAt: now,
+      updatedAt: now
     };
     this.designs.set(id, design);
     return design;
@@ -210,6 +236,101 @@ export class MemStorage implements IStorage {
     placements.forEach(placement => this.designPlacements.delete(placement.id));
     return true;
   }
+
+  // Job Queue Management methods
+  async getJob(id: string): Promise<Job | undefined> {
+    return this.jobs.get(id);
+  }
+
+  async getJobs(): Promise<Job[]> {
+    return Array.from(this.jobs.values()).sort((a, b) => 
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  async getJobsByStatus(status: string): Promise<Job[]> {
+    return Array.from(this.jobs.values())
+      .filter(job => job.status === status)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async getJobsByPriority(priority: string): Promise<Job[]> {
+    return Array.from(this.jobs.values())
+      .filter(job => job.priority === priority)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async createJob(insertJob: InsertJob): Promise<Job> {
+    const id = randomUUID();
+    const now = new Date();
+    const job: Job = {
+      projectId: insertJob.projectId,
+      name: insertJob.name,
+      customerName: insertJob.customerName,
+      status: insertJob.status ?? "pending",
+      priority: insertJob.priority ?? "normal",
+      jobType: insertJob.jobType ?? "standard",
+      totalDesigns: insertJob.totalDesigns ?? 0,
+      totalPieces: insertJob.totalPieces ?? 0,
+      customerEmail: insertJob.customerEmail ?? null,
+      customerPhone: insertJob.customerPhone ?? null,
+      estimatedMaterialCost: insertJob.estimatedMaterialCost ?? null,
+      estimatedLaborCost: insertJob.estimatedLaborCost ?? null,
+      totalCost: insertJob.totalCost ?? null,
+      sellingPrice: insertJob.sellingPrice ?? null,
+      profitMargin: insertJob.profitMargin ?? null,
+      estimatedDuration: insertJob.estimatedDuration ?? null,
+      dueDate: insertJob.dueDate ?? null,
+      startedAt: insertJob.startedAt ?? null,
+      completedAt: insertJob.completedAt ?? null,
+      deliveredAt: insertJob.deliveredAt ?? null,
+      notes: insertJob.notes ?? null,
+      specialInstructions: insertJob.specialInstructions ?? null,
+      assignedOperator: insertJob.assignedOperator ?? null,
+      id,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.jobs.set(id, job);
+    return job;
+  }
+
+  async updateJob(id: string, updates: Partial<Job>): Promise<Job | undefined> {
+    const existing = this.jobs.get(id);
+    if (!existing) return undefined;
+    
+    const updated: Job = { 
+      ...existing, 
+      ...updates, 
+      updatedAt: new Date()
+    };
+    this.jobs.set(id, updated);
+    return updated;
+  }
+
+  async deleteJob(id: string): Promise<boolean> {
+    return this.jobs.delete(id);
+  }
+
+  async updateJobStatus(id: string, status: string): Promise<Job | undefined> {
+    const existing = this.jobs.get(id);
+    if (!existing) return undefined;
+    
+    const updates: Partial<Job> = { status, updatedAt: new Date() };
+    
+    // Set timestamps based on status
+    if (status === 'in-progress' && !existing.startedAt) {
+      updates.startedAt = new Date();
+    } else if (['finished', 'delivered'].includes(status) && !existing.completedAt) {
+      updates.completedAt = new Date();
+    } else if (status === 'delivered' && !existing.deliveredAt) {
+      updates.deliveredAt = new Date();
+    }
+    
+    const updated: Job = { ...existing, ...updates };
+    this.jobs.set(id, updated);
+    return updated;
+  }
 }
 
 // Database connection
@@ -270,16 +391,29 @@ export class PostgreSQLStorage implements IStorage {
   // Design methods
   async getDesign(id: string): Promise<Design | undefined> {
     const result = await db.select().from(designs).where(eq(designs.id, id)).limit(1);
-    return result[0];
+    const design = result[0];
+    if (!design) return undefined;
+    return {
+      ...design,
+      tags: Array.isArray(design.tags) ? design.tags as string[] : []
+    };
   }
 
   async getDesignsByProject(projectId: string): Promise<Design[]> {
-    return await db.select().from(designs).where(eq(designs.projectId, projectId));
+    const results = await db.select().from(designs).where(eq(designs.projectId, projectId));
+    return results.map(design => ({
+      ...design,
+      tags: Array.isArray(design.tags) ? design.tags as string[] : []
+    }));
   }
 
   async createDesign(insertDesign: InsertDesign): Promise<Design> {
     const result = await db.insert(designs).values(insertDesign).returning();
-    return result[0];
+    const design = result[0];
+    return {
+      ...design,
+      tags: Array.isArray(design.tags) ? design.tags as string[] : []
+    };
   }
 
   async updateDesign(id: string, updates: Partial<Design>): Promise<Design | undefined> {
@@ -288,7 +422,12 @@ export class PostgreSQLStorage implements IStorage {
       .set(updates)
       .where(eq(designs.id, id))
       .returning();
-    return result[0];
+    const design = result[0];
+    if (!design) return undefined;
+    return {
+      ...design,
+      tags: Array.isArray(design.tags) ? design.tags as string[] : []
+    };
   }
 
   async deleteDesign(id: string): Promise<boolean> {
@@ -353,6 +492,68 @@ export class PostgreSQLStorage implements IStorage {
   async deleteDesignPlacementsByProject(projectId: string): Promise<boolean> {
     await db.delete(designPlacements).where(eq(designPlacements.projectId, projectId));
     return true;
+  }
+
+  // Job Queue Management methods
+  async getJob(id: string): Promise<Job | undefined> {
+    const result = await db.select().from(jobs).where(eq(jobs.id, id)).limit(1);
+    return result[0];
+  }
+
+  async getJobs(): Promise<Job[]> {
+    return await db.select().from(jobs).orderBy(desc(jobs.createdAt));
+  }
+
+  async getJobsByStatus(status: string): Promise<Job[]> {
+    return await db.select().from(jobs)
+      .where(eq(jobs.status, status))
+      .orderBy(desc(jobs.createdAt));
+  }
+
+  async getJobsByPriority(priority: string): Promise<Job[]> {
+    return await db.select().from(jobs)
+      .where(eq(jobs.priority, priority))
+      .orderBy(desc(jobs.createdAt));
+  }
+
+  async createJob(insertJob: InsertJob): Promise<Job> {
+    const result = await db.insert(jobs).values(insertJob).returning();
+    return result[0];
+  }
+
+  async updateJob(id: string, updates: Partial<Job>): Promise<Job | undefined> {
+    const result = await db
+      .update(jobs)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(jobs.id, id))
+      .returning();
+    return result[0];
+  }
+
+  async deleteJob(id: string): Promise<boolean> {
+    const result = await db.delete(jobs).where(eq(jobs.id, id)).returning();
+    return result.length > 0;
+  }
+
+  async updateJobStatus(id: string, status: string): Promise<Job | undefined> {
+    const updates: any = { status, updatedAt: new Date() };
+    
+    // Set timestamps based on status
+    if (status === 'in-progress') {
+      updates.startedAt = new Date();
+    } else if (['finished', 'delivered'].includes(status)) {
+      updates.completedAt = new Date();
+    }
+    if (status === 'delivered') {
+      updates.deliveredAt = new Date();
+    }
+    
+    const result = await db
+      .update(jobs)
+      .set(updates)
+      .where(eq(jobs.id, id))
+      .returning();
+    return result[0];
   }
 }
 

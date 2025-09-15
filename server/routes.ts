@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema } from "@shared/schema";
+import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema, insertJobSchema, updateJobSchema, jobStatusUpdateSchema } from "@shared/schema";
 import multer from "multer";
 
 const upload = multer({ 
@@ -267,5 +267,119 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   const httpServer = createServer(app);
+  // Job Queue Management routes
+  app.get("/api/jobs", async (req, res) => {
+    try {
+      const jobs = await storage.getJobs();
+      res.json(jobs);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch jobs" });
+    }
+  });
+
+  app.get("/api/jobs/status/:status", async (req, res) => {
+    try {
+      const jobs = await storage.getJobsByStatus(req.params.status);
+      res.json(jobs);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch jobs by status" });
+    }
+  });
+
+  app.get("/api/jobs/priority/:priority", async (req, res) => {
+    try {
+      const jobs = await storage.getJobsByPriority(req.params.priority);
+      res.json(jobs);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch jobs by priority" });
+    }
+  });
+
+  app.post("/api/jobs", async (req, res) => {
+    try {
+      const validatedData = insertJobSchema.parse(req.body);
+      const job = await storage.createJob(validatedData);
+      res.status(201).json(job);
+    } catch (error) {
+      console.error("Error creating job:", error);
+      res.status(400).json({ message: "Invalid job data" });
+    }
+  });
+
+  app.get("/api/jobs/:id", async (req, res) => {
+    try {
+      const job = await storage.getJob(req.params.id);
+      if (!job) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      res.json(job);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch job" });
+    }
+  });
+
+  app.put("/api/jobs/:id", async (req, res) => {
+    try {
+      // Validate the update data using the updateJobSchema
+      const validatedData = updateJobSchema.parse(req.body);
+      
+      // Calculate derived fields if necessary values are provided
+      const updates = { ...validatedData };
+      if (updates.estimatedMaterialCost !== undefined || updates.estimatedLaborCost !== undefined) {
+        const materialCost = updates.estimatedMaterialCost ?? 0;
+        const laborCost = updates.estimatedLaborCost ?? 0;
+        updates.totalCost = materialCost + laborCost;
+        
+        if (updates.sellingPrice !== undefined) {
+          updates.profitMargin = updates.sellingPrice - updates.totalCost;
+        }
+      }
+      
+      const job = await storage.updateJob(req.params.id, updates);
+      if (!job) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      res.json(job);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ZodError') {
+        res.status(400).json({ message: "Invalid job data", errors: error });
+      } else {
+        res.status(500).json({ message: "Failed to update job" });
+      }
+    }
+  });
+
+  app.patch("/api/jobs/:id/status", async (req, res) => {
+    try {
+      // Validate the status update using jobStatusUpdateSchema
+      const validatedData = jobStatusUpdateSchema.parse(req.body);
+      const { status } = validatedData;
+      
+      const job = await storage.updateJobStatus(req.params.id, status);
+      if (!job) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      res.json(job);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ZodError') {
+        res.status(400).json({ message: "Invalid status update data", errors: error });
+      } else {
+        res.status(500).json({ message: "Failed to update job status" });
+      }
+    }
+  });
+
+  app.delete("/api/jobs/:id", async (req, res) => {
+    try {
+      const deleted = await storage.deleteJob(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete job" });
+    }
+  });
+
   return httpServer;
 }
