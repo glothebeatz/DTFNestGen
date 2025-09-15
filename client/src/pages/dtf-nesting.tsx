@@ -544,6 +544,65 @@ export default function DTFNesting() {
     }
   };
 
+  // Handle design uploads from Canvas toolbar
+  const handleDesignUpload = async (files: FileList) => {
+    if (!currentProject?.id) {
+      toast({
+        title: "No Project Selected",
+        description: "Please create or select a project first.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    const validFiles = Array.from(files).filter(file => 
+      file.type.match(/^image\/(png|jpg|jpeg|svg\+xml)$/)
+    );
+
+    if (validFiles.length === 0) {
+      toast({
+        title: "No Valid Files",
+        description: "Please select PNG, JPG, or SVG files.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    try {
+      for (const file of validFiles) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('projectId', currentProject.id);
+        formData.append('category', 'uncategorized');
+        formData.append('fileSize', file.size.toString());
+
+        const response = await fetch('/api/designs/upload', {
+          method: 'POST',
+          body: formData
+        });
+
+        if (!response.ok) {
+          throw new Error(`Upload failed for ${file.name}`);
+        }
+      }
+
+      // Refresh designs after upload
+      queryClient.invalidateQueries({ queryKey: ["/api/projects", currentProject.id, "designs"] });
+      
+      toast({
+        title: "Upload Successful",
+        description: `${validFiles.length} design(s) uploaded successfully.`,
+      });
+    } catch (error) {
+      console.error('Upload error:', error);
+      toast({
+        title: "Upload Failed",
+        description: "Failed to upload one or more files. Please try again.",
+        variant: "destructive"
+      });
+    }
+  };
+
   // Auto-save functionality
   useEffect(() => {
     if (!isAutoSaveEnabled || !currentProject?.id || !hasUnsavedChanges) return;
@@ -1259,6 +1318,8 @@ export default function DTFNesting() {
           onEfficiencyUpdate={setEfficiencyMetrics}
           onSettingsChange={handleCanvasSettingsChange}
           onWarningsUpdate={setWarningsSummary}
+          onUploadDesigns={handleDesignUpload}
+          onAutoNest={handleAutoNest}
         />
       </div>
 

@@ -1,0 +1,250 @@
+# 🔍 CODE QUALITY AUDIT & PERFORMANCE OPTIMIZATION
+
+**CRITICAL REQUIREMENT: Write ONLY real, functional, tested code. NO mock functions, NO placeholder code, NO comments saying "implement later".**
+
+## 🚨 MANDATORY CODE QUALITY STANDARDS
+
+### **1. REAL IMPLEMENTATION REQUIRED**
+- **NO MOCK CODE**: Every function must be fully implemented and working
+- **NO PLACEHOLDERS**: No `// TODO:` or `// Implement this later` comments
+- **NO FAKE DATA**: All calculations and algorithms must use real math
+- **FUNCTIONAL TESTING**: Every feature must actually work when clicked/used
+- **COMPLETE LOGIC**: All conditional statements must have real implementations
+
+### **2. CODE VERIFICATION CHECKLIST**
+Before delivering ANY code, verify:
+- ✅ **Upload button actually uploads files** - not just console.log
+- ✅ **Nesting algorithm actually calculates positions** - real geometric math
+- ✅ **Canvas actually renders designs** - visible images, not empty rectangles  
+- ✅ **Cost calculations use real numbers** - actual material pricing formulas
+- ✅ **PDF export generates real PDFs** - downloadable files with content
+- ✅ **All buttons perform their stated function** - no dead clicks
+
+### **3. ALGORITHM IMPLEMENTATION STANDARDS**
+```javascript
+// REQUIRED: Real Bottom-Left Fill Algorithm
+function bottomLeftFill(designs, canvasWidth, canvasHeight) {
+  // Must contain actual geometric calculations
+  // Must return real x,y coordinates for each design
+  // Must handle rotation (0°, 90°, 180°, 270°)
+  // Must check for actual collisions using real math
+  // Must optimize for real material usage
+  
+  const placements = [];
+  const sortedDesigns = designs.sort((a, b) => b.area - a.area);
+  
+  for (let design of sortedDesigns) {
+    let placed = false;
+    
+    // Try all rotations (0°, 90°, 180°, 270°)
+    for (let rotation of [0, 90, 180, 270]) {
+      const rotatedDesign = rotateDesign(design, rotation);
+      
+      // Find lowest-leftmost position
+      for (let y = 0; y <= canvasHeight - rotatedDesign.height; y += 1) {
+        for (let x = 0; x <= canvasWidth - rotatedDesign.width; x += 1) {
+          if (!checkCollision(x, y, rotatedDesign, placements)) {
+            placements.push({
+              ...rotatedDesign,
+              x: x,
+              y: y,
+              rotation: rotation
+            });
+            placed = true;
+            break;
+          }
+        }
+        if (placed) break;
+      }
+      if (placed) break;
+    }
+  }
+  
+  return placements;
+}
+
+// REQUIRED: Real collision detection
+function checkCollision(x, y, design, existingPlacements) {
+  // Must use actual geometric overlap detection
+  // Must account for spacing requirements
+  // Must return boolean based on real calculations
+}
+```
+
+## ⚡ PERFORMANCE OPTIMIZATION REQUIREMENTS
+
+### **1. CANVAS OPTIMIZATION**
+- **Efficient rendering**: Use requestAnimationFrame for smooth updates
+- **Canvas caching**: Cache design images to avoid repeated loading
+- **Viewport culling**: Only render designs visible in current view
+- **Memory management**: Clean up unused image data and canvas contexts
+- **Smooth interactions**: Debounced drag operations, optimized redraw cycles
+
+### **2. FILE HANDLING OPTIMIZATION**
+```javascript
+// REQUIRED: Efficient image processing
+const processUploadedImage = (file) => {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    img.onload = () => {
+      // Optimize image size for performance
+      const maxSize = 1024;
+      const scale = Math.min(maxSize / img.width, maxSize / img.height, 1);
+      
+      canvas.width = img.width * scale;
+      canvas.height = img.height * scale;
+      
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      
+      resolve({
+        image: img,
+        width: canvas.width,
+        height: canvas.height,
+        data: canvas.toDataURL('image/png', 0.8),
+        originalSize: file.size,
+        optimizedSize: canvas.toDataURL('image/png', 0.8).length
+      });
+    };
+    
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+};
+```
+
+### **3. ALGORITHM PERFORMANCE**
+- **Spatial indexing**: Use grid-based collision detection for O(1) lookups
+- **Early termination**: Stop algorithm when no more improvements possible
+- **Progressive optimization**: Show intermediate results during long calculations
+- **Worker threads**: Use Web Workers for heavy computational tasks
+- **Caching**: Cache algorithm results for identical inputs
+
+### **4. UI RESPONSIVENESS**
+- **Async operations**: All file operations and calculations must be non-blocking
+- **Loading states**: Real progress indicators for all operations
+- **Debounced inputs**: Prevent excessive recalculations during user input
+- **Virtual scrolling**: Handle large design libraries efficiently
+- **Lazy loading**: Load design thumbnails only when visible
+
+## 🔧 SPECIFIC FIXES NEEDED
+
+### **1. UPLOAD SYSTEM FIXES**
+```javascript
+// REQUIRED: Complete upload implementation
+const handleFileUpload = async (files) => {
+  const uploadedDesigns = [];
+  
+  for (let file of files) {
+    try {
+      // Validate file type
+      if (!file.type.startsWith('image/')) {
+        throw new Error(`Invalid file type: ${file.type}`);
+      }
+      
+      // Process image
+      const processedImage = await processUploadedImage(file);
+      
+      // Add to design library
+      const design = {
+        id: generateId(),
+        name: file.name,
+        ...processedImage,
+        uploaded: new Date()
+      };
+      
+      uploadedDesigns.push(design);
+      
+    } catch (error) {
+      console.error(`Failed to process ${file.name}:`, error);
+      // Show user-friendly error message
+    }
+  }
+  
+  // Update UI with new designs
+  setDesignLibrary(prev => [...prev, ...uploadedDesigns]);
+  
+  return uploadedDesigns;
+};
+```
+
+### **2. CANVAS INTERACTION FIXES**
+- **Real drag & drop**: Actual mouse/touch event handling with smooth movement
+- **Selection system**: Visual selection indicators with real click detection
+- **Zoom & pan**: Smooth canvas navigation with proper coordinate translation
+- **Design manipulation**: Real rotation, scaling, and positioning controls
+
+### **3. COST CALCULATION FIXES**
+```javascript
+// REQUIRED: Real cost calculations
+const calculateMaterialCosts = (designs, canvasSize, materialPrice) => {
+  const totalDesignArea = designs.reduce((sum, design) => 
+    sum + (design.width * design.height), 0
+  );
+  
+  const canvasArea = canvasSize.width * canvasSize.height;
+  const utilization = (totalDesignArea / canvasArea) * 100;
+  const wasteArea = canvasArea - totalDesignArea;
+  
+  const materialCost = (canvasArea / 1000000) * materialPrice; // Convert mm² to m²
+  const wasteCost = (wasteArea / 1000000) * materialPrice;
+  
+  return {
+    utilization: Math.round(utilization * 100) / 100,
+    materialCost: Math.round(materialCost * 100) / 100,
+    wasteCost: Math.round(wasteCost * 100) / 100,
+    totalCost: Math.round((materialCost + wasteCost) * 100) / 100,
+    designArea: totalDesignArea,
+    wasteArea: wasteArea
+  };
+};
+```
+
+## 🎯 MANDATORY TESTING REQUIREMENTS
+
+### **1. FUNCTIONAL TESTING**
+Each feature must be tested by:
+- **Manual clicking**: Every button must perform its function
+- **File upload**: Actually upload and process real image files
+- **Algorithm execution**: Run nesting with real designs and verify results
+- **Export functionality**: Generate and download actual PDF files
+- **Cost calculations**: Verify math with real numbers
+
+### **2. PERFORMANCE TESTING**
+- **Large file handling**: Test with 10MB+ image files
+- **Multiple designs**: Test with 20+ designs simultaneously  
+- **Algorithm speed**: Nesting should complete within 30 seconds
+- **Memory usage**: No memory leaks during extended use
+- **Browser compatibility**: Test in Chrome, Firefox, Safari
+
+### **3. ERROR HANDLING**
+- **Invalid files**: Graceful handling of non-image files
+- **Large files**: Proper feedback for oversized uploads
+- **Network issues**: Retry mechanisms and user feedback
+- **Browser limitations**: Fallbacks for unsupported features
+
+## 🚨 ABSOLUTE REQUIREMENTS
+
+### **ZERO TOLERANCE FOR:**
+- Mock functions that don't work
+- Placeholder code or TODO comments
+- Buttons that don't perform their function
+- Calculations that return fake numbers
+- Broken upload or export functionality
+
+### **MANDATORY DELIVERABLES:**
+- Working file upload with real image processing
+- Functional nesting algorithm with geometric calculations
+- Real-time cost calculations with actual formulas
+- PDF export that generates downloadable files
+- Smooth, responsive user interface
+
+---
+
+**BUILD ONLY PRODUCTION-READY, FULLY FUNCTIONAL CODE**
+
+Every single line of code must work exactly as intended. No shortcuts, no placeholders, no mock implementations. This is a professional DTF nesting software that print shops will pay for - it must work flawlessly from day one.
+
+**VERIFY EVERY FEATURE WORKS BEFORE CONSIDERING THE TASK COMPLETE.**

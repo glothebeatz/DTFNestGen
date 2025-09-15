@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
-import { ZoomIn, ZoomOut, Home, Maximize, FileText } from "lucide-react";
+import { ZoomIn, ZoomOut, Home, Maximize, FileText, FolderOpen, Bot } from "lucide-react";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
 import type { Design } from "@shared/schema";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
@@ -28,6 +28,7 @@ interface CanvasProps {
   onSettingsChange: (updates: Partial<CanvasSettings>) => void;
   onAutoNest?: () => void;
   onWarningsUpdate?: (warnings: WarningsSummary) => void;
+  onUploadDesigns?: (files: FileList) => void;
 }
 
 export default function Canvas({ 
@@ -40,9 +41,11 @@ export default function Canvas({
   onEfficiencyUpdate,
   onSettingsChange,
   onAutoNest,
-  onWarningsUpdate
+  onWarningsUpdate,
+  onUploadDesigns
 }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [dragDesignId, setDragDesignId] = useState<string | null>(null);
@@ -719,6 +722,22 @@ export default function Canvas({
     onSettingsChange({ zoom: 100 });
   };
 
+  // Upload handler
+  const handleUploadClick = () => {
+    fileInputRef.current?.click();
+  };
+  
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && onUploadDesigns) {
+      onUploadDesigns(files);
+    }
+    // Reset the input so the same file can be selected again
+    if (e.target) {
+      e.target.value = '';
+    }
+  };
+
 
   // Update efficiency metrics
   useEffect(() => {
@@ -798,6 +817,26 @@ export default function Canvas({
           </div>
           <div className="h-4 w-px bg-border"></div>
           <Button 
+            className="bg-gradient-to-r from-blue-500 to-blue-700 hover:from-blue-600 hover:to-blue-800 text-white shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105"
+            style={{ width: '120px', height: '36px' }}
+            onClick={handleUploadClick}
+            data-testid="button-upload-designs"
+          >
+            <FolderOpen className="w-4 h-4 mr-2" />
+            Upload Designs
+          </Button>
+          <div className="h-4 w-px bg-border"></div>
+          <Button 
+            className="bg-orange-500 hover:bg-orange-600 text-white shadow-lg hover:shadow-xl transition-all duration-200 hover:scale-105" 
+            onClick={handleAutoNest}
+            disabled={placedInstances.length === 0}
+            data-testid="button-auto-nest"
+          >
+            <Bot className="w-4 h-4 mr-2" />
+            Auto-Nest
+          </Button>
+          <div className="h-4 w-px bg-border"></div>
+          <Button 
             className="bg-success hover:bg-success/90" 
             onClick={handleExportPDF}
             data-testid="button-export-pdf"
@@ -841,6 +880,17 @@ export default function Canvas({
           </div>
         </div>
       </div>
+      
+      {/* Hidden file input for upload functionality */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".png,.jpg,.jpeg,.svg"
+        className="hidden"
+        onChange={handleFileChange}
+        data-testid="file-input-upload"
+      />
     </>
   );
 }
