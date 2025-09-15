@@ -184,6 +184,112 @@ export default function DTFNesting() {
     enabled: !!currentProject?.id,
   });
 
+  // Design delete mutation
+  const deleteDesignMutation = useMutation({
+    mutationFn: async (designId: string) => {
+      return await apiRequest("DELETE", `/api/designs/${designId}`);
+    },
+    onSuccess: () => {
+      if (currentProject?.id) {
+        queryClient.invalidateQueries({ queryKey: ["/api/projects", currentProject.id, "designs"] });
+      }
+      toast({
+        title: "Design Deleted",
+        description: "Design has been successfully deleted.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Delete Failed",
+        description: "Failed to delete design. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
+  // Design duplicate mutation
+  const duplicateDesignMutation = useMutation({
+    mutationFn: async (designId: string) => {
+      const originalDesign = designs.find(d => d.id === designId);
+      if (!originalDesign || !currentProject?.id) {
+        throw new Error("Design or project not found");
+      }
+
+      // Create duplicate with modified name and position
+      const duplicateData = {
+        ...originalDesign,
+        name: `${originalDesign.name} (Copy)`,
+        x: originalDesign.x + 10, // Offset by 10mm
+        y: originalDesign.y + 10,
+        projectId: currentProject.id,
+        version: 1,
+        originalDesignId: originalDesign.id,
+        usageCount: 0
+      };
+
+      const formData = new FormData();
+      
+      // Convert base64 file data back to blob for upload
+      const byteCharacters = atob(originalDesign.fileData || '');
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      const blob = new Blob([byteArray], { type: 'application/octet-stream' });
+      
+      formData.append('file', blob, originalDesign.filename);
+      formData.append('name', duplicateData.name);
+      formData.append('width', duplicateData.width.toString());
+      formData.append('height', duplicateData.height.toString());
+      formData.append('x', duplicateData.x.toString());
+      formData.append('y', duplicateData.y.toString());
+      formData.append('rotation', duplicateData.rotation.toString());
+      formData.append('copies', duplicateData.copies.toString());
+      formData.append('category', duplicateData.category || '');
+      formData.append('tags', duplicateData.tags?.join(',') || '');
+      formData.append('customerName', duplicateData.customerName ?? '');
+      formData.append('projectType', duplicateData.projectType || 'standard');
+      formData.append('complexity', duplicateData.complexity || 'medium');
+
+      const response = await fetch(`/api/projects/${currentProject.id}/designs`, {
+        method: 'POST',
+        body: formData
+      });
+
+      if (!response.ok) {
+        throw new Error('Duplicate failed');
+      }
+      
+      return response.json();
+    },
+    onSuccess: () => {
+      if (currentProject?.id) {
+        queryClient.invalidateQueries({ queryKey: ["/api/projects", currentProject.id, "designs"] });
+      }
+      toast({
+        title: "Design Duplicated",
+        description: "Design has been successfully duplicated.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Duplicate Failed",
+        description: "Failed to duplicate design. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
+  // Handler functions for Canvas
+  const handleDesignDelete = (designId: string) => {
+    deleteDesignMutation.mutate(designId);
+  };
+
+  const handleDesignDuplicate = (designId: string) => {
+    duplicateDesignMutation.mutate(designId);
+  };
+
   const handleNewProject = () => {
     createProjectMutation.mutate({
       name: "New DTF Project",
@@ -1320,6 +1426,8 @@ export default function DTFNesting() {
           onWarningsUpdate={setWarningsSummary}
           onUploadDesigns={handleDesignUpload}
           onAutoNest={handleAutoNest}
+          onDesignDelete={handleDesignDelete}
+          onDesignDuplicate={handleDesignDuplicate}
         />
       </div>
 

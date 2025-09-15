@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ZoomIn, ZoomOut, Home, Maximize, FileText, FolderOpen, Bot, ChevronDown, Settings } from "lucide-react";
+import { ZoomIn, ZoomOut, Home, Maximize, FileText, FolderOpen, Bot, ChevronDown, Settings, Grid3X3 } from "lucide-react";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary } from "@/types/dtf";
 import type { Design } from "@shared/schema";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
@@ -32,6 +32,8 @@ interface CanvasProps {
   onAutoNest?: () => void;
   onWarningsUpdate?: (warnings: WarningsSummary) => void;
   onUploadDesigns?: (files: FileList) => void;
+  onDesignDelete?: (designId: string) => void;
+  onDesignDuplicate?: (designId: string) => void;
 }
 
 export default function Canvas({ 
@@ -45,7 +47,9 @@ export default function Canvas({
   onSettingsChange,
   onAutoNest,
   onWarningsUpdate,
-  onUploadDesigns
+  onUploadDesigns,
+  onDesignDelete,
+  onDesignDuplicate
 }: CanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -53,6 +57,54 @@ export default function Canvas({
   const [isDragOverCanvas, setIsDragOverCanvas] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [dragDesignId, setDragDesignId] = useState<string | null>(null);
+  const [selectedDesignIds, setSelectedDesignIds] = useState<Set<string>>(new Set());
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+  const [snapToGrid, setSnapToGrid] = useState(true);
+
+  // Helper function for grid snapping
+  const snapToGridPosition = (value: number, gridSize: number = 5) => {
+    return snapToGrid ? Math.round(value / gridSize) * gridSize : value;
+  };
+
+  // Multi-select helper functions
+  const isDesignSelected = (designId: string) => {
+    return selectedDesignId === designId || selectedDesignIds.has(designId);
+  };
+
+  const handleMultiSelect = (designId: string, ctrlKey: boolean) => {
+    if (ctrlKey) {
+      setIsMultiSelectMode(true);
+      setSelectedDesignIds(prev => {
+        const newSet = new Set(prev);
+        if (newSet.has(designId)) {
+          newSet.delete(designId);
+        } else {
+          newSet.add(designId);
+          if (selectedDesignId) newSet.add(selectedDesignId);
+        }
+        return newSet;
+      });
+    } else {
+      setIsMultiSelectMode(false);
+      setSelectedDesignIds(new Set());
+      onDesignSelect(designId);
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedDesignIds(new Set());
+    setIsMultiSelectMode(false);
+    onDesignSelect(null);
+  };
+
+  const selectAllDesigns = () => {
+    const allIds = new Set(designs.map(d => d.id));
+    setSelectedDesignIds(allIds);
+    setIsMultiSelectMode(true);
+    if (designs.length > 0) {
+      onDesignSelect(designs[0].id);
+    }
+  };
 
   // Calculate canvas dimensions in pixels
   const canvasPixelWidth = mmToPixels(settings.width, settings.zoom);
@@ -267,8 +319,9 @@ export default function Canvas({
       drawY = centerY - drawHeight / 2;
     }
 
-    // Design background
-    ctx.fillStyle = design.id === selectedDesignId ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
+    // Design background - check if design is selected (either as primary or in multi-select)
+    const isSelected = isDesignSelected(design.id);
+    ctx.fillStyle = isSelected ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
     ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
 
     // Border
@@ -389,8 +442,9 @@ export default function Canvas({
       drawY = centerY - drawHeight / 2;
     }
 
-    // Design background
-    ctx.fillStyle = design.id === selectedDesignId ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
+    // Design background - check if design is selected (either as primary or in multi-select)
+    const isSelected = isDesignSelected(design.id);
+    ctx.fillStyle = isSelected ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
     ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
 
     // Border
@@ -477,6 +531,110 @@ export default function Canvas({
     ctx.restore();
   }
 
+  function drawGroupBoundingBox(ctx: CanvasRenderingContext2D) {
+    if (!isMultiSelectMode || selectedDesignIds.size < 2) return;
+
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+    // Calculate bounding box for all selected designs
+    const allSelectedIds = selectedDesignId ? new Set([...Array.from(selectedDesignIds), selectedDesignId]) : selectedDesignIds;
+    
+    Array.from(allSelectedIds).forEach(designId => {
+      if (placedInstances.length > 0) {
+        const instances = placedInstances.filter(i => i.designId === designId);
+        instances.forEach(instance => {
+          const rotation = instance.rotation || 0;
+          let effectiveWidth = instance.width;
+          let effectiveHeight = instance.height;
+          let effectiveX = instance.x;
+          let effectiveY = instance.y;
+          
+          if (rotation === 90 || rotation === 270) {
+            effectiveWidth = instance.height;
+            effectiveHeight = instance.width;
+            const centerX = instance.x + instance.width / 2;
+            const centerY = instance.y + instance.height / 2;
+            effectiveX = centerX - effectiveWidth / 2;
+            effectiveY = centerY - effectiveHeight / 2;
+          }
+          
+          minX = Math.min(minX, effectiveX);
+          minY = Math.min(minY, effectiveY);
+          maxX = Math.max(maxX, effectiveX + effectiveWidth);
+          maxY = Math.max(maxY, effectiveY + effectiveHeight);
+        });
+      } else {
+        const design = designs.find(d => d.id === designId);
+        if (design) {
+          const rotation = design.rotation || 0;
+          let effectiveWidth = design.width;
+          let effectiveHeight = design.height;
+          let effectiveX = design.x;
+          let effectiveY = design.y;
+          
+          if (rotation === 90 || rotation === 270) {
+            effectiveWidth = design.height;
+            effectiveHeight = design.width;
+            const centerX = design.x + design.width / 2;
+            const centerY = design.y + design.height / 2;
+            effectiveX = centerX - effectiveWidth / 2;
+            effectiveY = centerY - effectiveHeight / 2;
+          }
+          
+          minX = Math.min(minX, effectiveX);
+          minY = Math.min(minY, effectiveY);
+          maxX = Math.max(maxX, effectiveX + effectiveWidth);
+          maxY = Math.max(maxY, effectiveY + effectiveHeight);
+        }
+      }
+    });
+
+    if (minX === Infinity) return;
+
+    // Convert to pixels
+    const pixelMinX = mmToPixels(minX, settings.zoom);
+    const pixelMinY = mmToPixels(minY, settings.zoom);
+    const pixelMaxX = mmToPixels(maxX, settings.zoom);
+    const pixelMaxY = mmToPixels(maxY, settings.zoom);
+    
+    const boundingWidth = pixelMaxX - pixelMinX;
+    const boundingHeight = pixelMaxY - pixelMinY;
+
+    ctx.save();
+    
+    // Draw group bounding box
+    ctx.strokeStyle = '#10b981'; // Green color for group selection
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 4]); // Dashed line pattern
+    ctx.strokeRect(pixelMinX - 4, pixelMinY - 4, boundingWidth + 8, boundingHeight + 8);
+    
+    // Draw group selection handles
+    const handleSize = 10;
+    ctx.fillStyle = '#10b981';
+    ctx.setLineDash([]); // Reset dash pattern
+    
+    // Corner handles
+    ctx.fillRect(pixelMinX - 4 - handleSize/2, pixelMinY - 4 - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(pixelMaxX + 4 - handleSize/2, pixelMinY - 4 - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(pixelMinX - 4 - handleSize/2, pixelMaxY + 4 - handleSize/2, handleSize, handleSize);
+    ctx.fillRect(pixelMaxX + 4 - handleSize/2, pixelMaxY + 4 - handleSize/2, handleSize, handleSize);
+    
+    // Add selection count indicator
+    ctx.fillStyle = '#10b981';
+    const indicatorWidth = 40;
+    const indicatorHeight = 20;
+    const indicatorX = pixelMaxX + 8;
+    const indicatorY = pixelMinY - 4;
+    
+    ctx.fillRect(indicatorX, indicatorY, indicatorWidth, indicatorHeight);
+    ctx.fillStyle = 'white';
+    ctx.font = '12px Inter';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${allSelectedIds.size}`, indicatorX + indicatorWidth / 2, indicatorY + indicatorHeight / 2 + 4);
+    
+    ctx.restore();
+  }
+
   const drawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -520,11 +678,15 @@ export default function Canvas({
       drawWarnings(ctx);
     }
 
-    // Highlight selected design
-    if (selectedDesignId) {
+    // Highlight all selected designs (primary selection + multi-select)
+    const allSelectedIds = new Set();
+    if (selectedDesignId) allSelectedIds.add(selectedDesignId);
+    Array.from(selectedDesignIds).forEach(id => allSelectedIds.add(id));
+    
+    Array.from(allSelectedIds).forEach(designId => {
       if (placedInstances.length > 0) {
         // Highlight placed instances - HMR-safe call
-        const selectedInstances = placedInstances.filter(i => i.designId === selectedDesignId);
+        const selectedInstances = placedInstances.filter(i => i.designId === designId);
         selectedInstances.forEach(instance => {
           const design = designs.find(d => d.id === instance.designId);
           if (design && typeof highlightPlacedInstance === 'function') {
@@ -533,11 +695,16 @@ export default function Canvas({
         });
       } else {
         // Highlight original design - HMR-safe call
-        const selectedDesign = designs.find(d => d.id === selectedDesignId);
+        const selectedDesign = designs.find(d => d.id === designId);
         if (selectedDesign && typeof highlightDesign === 'function') {
           highlightDesign(ctx, selectedDesign);
         }
       }
+    });
+    
+    // Draw group bounding box for multiple selections
+    if (typeof drawGroupBoundingBox === 'function') {
+      drawGroupBoundingBox(ctx);
     }
   }, [canvasPixelWidth, canvasPixelHeight, designs, placedInstances, selectedDesignId, settings.zoom, warningsSummary]);
 
@@ -619,7 +786,7 @@ export default function Canvas({
     const clickedDesign = getDesignAtPoint(x, y);
     
     if (clickedDesign) {
-      onDesignSelect(clickedDesign.id);
+      handleMultiSelect(clickedDesign.id, e.ctrlKey || e.metaKey);
       setIsDragging(true);
       setDragDesignId(clickedDesign.id);
       setDragOffset({
@@ -627,7 +794,9 @@ export default function Canvas({
         y: y - mmToPixels(clickedDesign.y, settings.zoom)
       });
     } else {
-      onDesignSelect(null);
+      if (!e.ctrlKey && !e.metaKey) {
+        clearSelection();
+      }
     }
   };
 
@@ -647,12 +816,34 @@ export default function Canvas({
     const design = designs.find(d => d.id === dragDesignId);
     if (!design) return;
 
+    // Apply snap to grid if enabled
+    const snappedX = snapToGridPosition(newX);
+    const snappedY = snapToGridPosition(newY);
+
     // Boundary checking
     const maxX = settings.width - design.width;
     const maxY = settings.height - design.height;
     
-    const clampedX = Math.max(0, Math.min(newX, maxX));
-    const clampedY = Math.max(0, Math.min(newY, maxY));
+    const clampedX = Math.max(0, Math.min(snappedX, maxX));
+    const clampedY = Math.max(0, Math.min(snappedY, maxY));
+
+    // Move all selected designs if in multi-select mode
+    const deltaX = clampedX - design.x;
+    const deltaY = clampedY - design.y;
+
+    if (isMultiSelectMode && selectedDesignIds.size > 0) {
+      // Move all selected designs
+      Array.from(selectedDesignIds).forEach(designId => {
+        if (designId !== dragDesignId) {
+          const otherDesign = designs.find(d => d.id === designId);
+          if (otherDesign) {
+            const newOtherX = Math.max(0, Math.min(otherDesign.x + deltaX, settings.width - otherDesign.width));
+            const newOtherY = Math.max(0, Math.min(otherDesign.y + deltaY, settings.height - otherDesign.height));
+            onDesignPlacementChange(designId, { x: newOtherX, y: newOtherY });
+          }
+        }
+      });
+    }
 
     onDesignPlacementChange(dragDesignId, { x: clampedX, y: clampedY });
   };
@@ -787,6 +978,114 @@ export default function Canvas({
     onEfficiencyUpdate(metrics);
   }, [designs, placedInstances, settings, onEfficiencyUpdate]);
 
+  // Keyboard controls for canvas manipulation
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Ignore keyboard shortcuts when user is typing in input fields
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
+
+      switch (e.key) {
+        case 'Delete':
+        case 'Backspace':
+          if (selectedDesignId && onDesignDelete) {
+            e.preventDefault();
+            onDesignDelete(selectedDesignId);
+            clearSelection();
+          }
+          break;
+          
+        case 'Escape':
+          e.preventDefault();
+          clearSelection();
+          break;
+          
+        case 'a':
+        case 'A':
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            selectAllDesigns();
+          }
+          break;
+          
+        case 'd':
+        case 'D':
+          if ((e.ctrlKey || e.metaKey) && selectedDesignId && onDesignDuplicate) {
+            e.preventDefault();
+            onDesignDuplicate(selectedDesignId);
+          }
+          break;
+          
+        case 'g':
+        case 'G':
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            setSnapToGrid(prev => !prev);
+          }
+          break;
+          
+        case 'ArrowUp':
+          if (selectedDesignId) {
+            e.preventDefault();
+            moveSelectedDesigns(0, -1);
+          }
+          break;
+          
+        case 'ArrowDown':
+          if (selectedDesignId) {
+            e.preventDefault();
+            moveSelectedDesigns(0, 1);
+          }
+          break;
+          
+        case 'ArrowLeft':
+          if (selectedDesignId) {
+            e.preventDefault();
+            moveSelectedDesigns(-1, 0);
+          }
+          break;
+          
+        case 'ArrowRight':
+          if (selectedDesignId) {
+            e.preventDefault();
+            moveSelectedDesigns(1, 0);
+          }
+          break;
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [selectedDesignId, selectedDesignIds, isMultiSelectMode, onDesignDelete, onDesignDuplicate]);
+
+  // Helper function to move selected designs with keyboard
+  const moveSelectedDesigns = (deltaX: number, deltaY: number) => {
+    const moveDistance = 1; // 1mm precision movement
+    const actualDeltaX = deltaX * moveDistance;
+    const actualDeltaY = deltaY * moveDistance;
+
+    if (isMultiSelectMode && selectedDesignIds.size > 0) {
+      // Move all selected designs
+      Array.from(selectedDesignIds).forEach(designId => {
+        const design = designs.find(d => d.id === designId);
+        if (design) {
+          const newX = Math.max(0, Math.min(design.x + actualDeltaX, settings.width - design.width));
+          const newY = Math.max(0, Math.min(design.y + actualDeltaY, settings.height - design.height));
+          onDesignPlacementChange(designId, { x: newX, y: newY });
+        }
+      });
+    } else if (selectedDesignId) {
+      // Move single selected design
+      const design = designs.find(d => d.id === selectedDesignId);
+      if (design) {
+        const newX = Math.max(0, Math.min(design.x + actualDeltaX, settings.width - design.width));
+        const newY = Math.max(0, Math.min(design.y + actualDeltaY, settings.height - design.height));
+        onDesignPlacementChange(selectedDesignId, { x: newX, y: newY });
+      }
+    }
+  };
+
   // Redraw canvas when settings or designs change
   useEffect(() => {
     drawCanvas();
@@ -834,6 +1133,17 @@ export default function Canvas({
             data-testid="button-reset-view"
           >
             <Home className="h-4 w-4" />
+          </Button>
+          <div className="h-4 w-px bg-border"></div>
+          <Button 
+            variant={snapToGrid ? "default" : "ghost"}
+            size="icon" 
+            onClick={() => setSnapToGrid(prev => !prev)}
+            className={snapToGrid ? "bg-primary text-primary-foreground" : ""}
+            data-testid="button-snap-to-grid"
+            title={`Snap to Grid ${snapToGrid ? 'ON' : 'OFF'} (Ctrl+G)`}
+          >
+            <Grid3X3 className="h-4 w-4" />
           </Button>
         </div>
         
