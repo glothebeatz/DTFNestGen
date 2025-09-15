@@ -196,3 +196,63 @@ export interface BatchQuantityOperation {
     maxQuantity?: number;
   };
 }
+
+// DTF-Specific Optimization Interfaces
+
+export type FeedDirection = "horizontal" | "vertical"; // Roll feed direction for DTF
+export type RotationPolicy = "unrestricted" | "grain-aligned" | "minimal" | "none"; // DTF grain/feed constraints
+export type RollMode = "sheet" | "roll"; // Sheet mode (fixed W×H) vs roll mode (fixed W, variable H)
+
+export interface DTFOptimizationWeights {
+  wasteCost: number; // Weight for minimizing material waste cost (0-1)
+  boundingWaste: number; // Weight for minimizing bounding box waste (0-1)
+  adjacency: number; // Weight for encouraging adjacent placement (0-1)
+  distance: number; // Weight for minimizing distance from center (0-1)
+  cutComplexity: number; // Weight for minimizing cut path complexity (0-1)
+}
+
+export interface DTFOptimizationOptions {
+  // Material optimization
+  filmCostPerM2: number; // Cost per square meter of DTF film
+  
+  // Production constraints
+  feedDirection: FeedDirection; // Direction of DTF roll feed
+  allowedRotationPolicy: RotationPolicy; // Rotation constraints for DTF grain
+  rollMode: RollMode; // Sheet vs roll production mode
+  maxLinearMeters?: number; // Maximum roll length in meters (for roll mode)
+  
+  // Optimization weights (all default to 0.5 if not specified)
+  weights: Partial<DTFOptimizationWeights>;
+  
+  // Batching preferences
+  batchBy?: {
+    sizeBucket?: boolean; // Group similar-sized designs together
+    inkProfile?: boolean; // Group designs with similar ink coverage
+  };
+}
+
+export interface DTFEfficiencyMetrics extends EfficiencyMetrics {
+  // DTF-specific metrics
+  linearMetersUsed?: number; // For roll mode - linear meters of roll used
+  cutComplexityScore: number; // 0-100 score for cut path simplicity (100 = simplest)
+  adjacencyScore: number; // 0-100 score for design adjacency (100 = most adjacent)
+  grainAlignmentScore: number; // 0-100 score for grain direction compliance
+  
+  // Production metrics
+  estimatedCutTime: number; // Minutes estimated for cutting operation
+  productionBatchScore: number; // 0-100 score for production efficiency
+}
+
+export interface DTFNestingResult {
+  placements: DesignPlacement[];
+  efficiency: DTFEfficiencyMetrics; // Enhanced with DTF-specific metrics
+  dtfOptimizationScore: number; // Overall DTF optimization score (0-100)
+  
+  // Roll mode specific
+  rollMetrics?: {
+    rollWidth: number; // mm
+    usedHeight: number; // mm
+    linearMetersUsed: number; // meters
+    materialUtilization: number; // percentage
+  };
+}
