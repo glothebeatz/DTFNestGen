@@ -120,7 +120,7 @@ export default function LoginPage() {
         title: "Welcome Back!",
         description: "Successfully logged in to DTF Auto-Nesting Pro.",
       });
-      navigate("/app");
+      navigate("/dashboard");
     },
     onError: (error: any) => {
       toast({

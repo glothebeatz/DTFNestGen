@@ -13,11 +13,16 @@ import JobQueue from "@/pages/job-queue";
 import LandingPage from "@/pages/landing";
 import RegisterPage from "@/pages/register";
 import LoginPage from "@/pages/login";
+import DashboardPage from "@/pages/dashboard";
+import ForgotPasswordPage from "@/pages/forgot-password";
+import ContactPage from "@/pages/contact";
+import ReportsPage from "@/pages/reports";
 
 function Navigation() {
   const [location] = useLocation();
   
   const navItems = [
+    { path: "/dashboard", label: "Dashboard", icon: Briefcase },
     { path: "/app", label: "DTF Nesting", icon: Package },
     { path: "/jobs", label: "Job Queue", icon: Briefcase },
   ];
@@ -60,6 +65,10 @@ function Router() {
           <Route path="/" component={LandingPage} />
           <Route path="/register" component={RegisterPage} />
           <Route path="/login" component={LoginPage} />
+          <Route path="/forgot-password" component={ForgotPasswordPage} />
+          <Route path="/contact" component={ContactPage} />
+          <Route path="/dashboard" component={DashboardPage} />
+          <Route path="/reports" component={ReportsPage} />
           <Route path="/app" component={DTFNesting} />
           <Route path="/jobs" component={JobQueue} />
           <Route component={NotFound} />

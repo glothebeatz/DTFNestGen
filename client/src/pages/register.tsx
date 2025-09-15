@@ -128,7 +128,7 @@ export default function RegisterPage() {
         title: "Registration Successful!",
         description: "Welcome to DTF Auto-Nesting Pro. Your free trial has started.",
       });
-      navigate("/app");
+      navigate("/dashboard");
     },
     onError: (error: any) => {
       toast({
