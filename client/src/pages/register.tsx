@@ -18,7 +18,6 @@ import {
   Shield, 
   Users, 
   ArrowLeft,
-  Mail,
   Building,
   User,
   Lock,
@@ -30,9 +29,10 @@ const registerSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
   confirmPassword: z.string(),
-  fullName: z.string().min(2, "Full name must be at least 2 characters"),
+  firstName: z.string().min(1, "First name is required"),
+  lastName: z.string().min(1, "Last name is required"),
   companyName: z.string().min(2, "Company name must be at least 2 characters"),
-  phoneNumber: z.string().min(10, "Please enter a valid phone number"),
+  monthlyDTFVolume: z.enum(["small", "medium", "large", "enterprise"]).optional(),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords don't match",
   path: ["confirmPassword"],
@@ -114,9 +114,10 @@ export default function RegisterPage() {
       email: "",
       password: "",
       confirmPassword: "",
-      fullName: "",
+      firstName: "",
+      lastName: "",
       companyName: "",
-      phoneNumber: "",
+      monthlyDTFVolume: undefined,
     },
   });
 
@@ -205,23 +206,43 @@ export default function RegisterPage() {
                       Personal Information
                     </div>
                     
-                    <FormField
-                      control={form.control}
-                      name="fullName"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Full Name</FormLabel>
-                          <FormControl>
-                            <Input 
-                              placeholder="John Smith" 
-                              {...field}
-                              data-testid="input-full-name"
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+                    <div className="grid grid-cols-2 gap-3">
+                      <FormField
+                        control={form.control}
+                        name="firstName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>First Name</FormLabel>
+                            <FormControl>
+                              <Input 
+                                placeholder="John" 
+                                {...field}
+                                data-testid="input-first-name"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      
+                      <FormField
+                        control={form.control}
+                        name="lastName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Last Name</FormLabel>
+                            <FormControl>
+                              <Input 
+                                placeholder="Smith" 
+                                {...field}
+                                data-testid="input-last-name"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
                     
                     <FormField
                       control={form.control}
@@ -272,16 +293,22 @@ export default function RegisterPage() {
                     
                     <FormField
                       control={form.control}
-                      name="phoneNumber"
+                      name="monthlyDTFVolume"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Phone Number</FormLabel>
+                          <FormLabel>Monthly DTF Volume</FormLabel>
                           <FormControl>
-                            <Input 
-                              placeholder="(555) 123-4567" 
+                            <select 
                               {...field}
-                              data-testid="input-phone-number"
-                            />
+                              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                              data-testid="select-dtf-volume"
+                            >
+                              <option value="">Select volume (optional)</option>
+                              <option value="small">Small (0-100 sheets/month)</option>
+                              <option value="medium">Medium (100-500 sheets/month)</option>
+                              <option value="large">Large (500-2000 sheets/month)</option>
+                              <option value="enterprise">Enterprise (2000+ sheets/month)</option>
+                            </select>
                           </FormControl>
                           <FormMessage />
                         </FormItem>
