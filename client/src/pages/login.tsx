@@ -10,8 +10,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 import { 
   Shield, 
   ArrowLeft,
@@ -101,6 +101,7 @@ function LoginBenefits() {
 export default function LoginPage() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { login } = useAuth();
   
   const form = useForm<LoginForm>({
     resolver: zodResolver(loginSchema),
@@ -112,8 +113,7 @@ export default function LoginPage() {
 
   const loginMutation = useMutation({
     mutationFn: async (data: LoginForm) => {
-      const response = await apiRequest("POST", "/api/auth/login", data);
-      return response.json();
+      await login(data.email, data.password);
     },
     onSuccess: () => {
       toast({

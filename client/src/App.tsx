@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Package, Briefcase } from "lucide-react";
+import { AuthProvider } from "@/contexts/AuthContext";
+import ProtectedRoute from "@/components/ProtectedRoute";
 import NotFound from "@/pages/not-found";
 import DTFNesting from "@/pages/dtf-nesting";
 import JobQueue from "@/pages/job-queue";
@@ -67,10 +69,38 @@ function Router() {
           <Route path="/login" component={LoginPage} />
           <Route path="/forgot-password" component={ForgotPasswordPage} />
           <Route path="/contact" component={ContactPage} />
-          <Route path="/dashboard" component={DashboardPage} />
-          <Route path="/reports" component={ReportsPage} />
-          <Route path="/app" component={DTFNesting} />
-          <Route path="/jobs" component={JobQueue} />
+          <Route 
+            path="/dashboard" 
+            component={() => (
+              <ProtectedRoute>
+                <DashboardPage />
+              </ProtectedRoute>
+            )} 
+          />
+          <Route 
+            path="/reports" 
+            component={() => (
+              <ProtectedRoute>
+                <ReportsPage />
+              </ProtectedRoute>
+            )} 
+          />
+          <Route 
+            path="/app" 
+            component={() => (
+              <ProtectedRoute>
+                <DTFNesting />
+              </ProtectedRoute>
+            )} 
+          />
+          <Route 
+            path="/jobs" 
+            component={() => (
+              <ProtectedRoute>
+                <JobQueue />
+              </ProtectedRoute>
+            )} 
+          />
           <Route component={NotFound} />
         </Switch>
       </div>
@@ -81,10 +111,12 @@ function Router() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <Toaster />
-        <Router />
-      </TooltipProvider>
+      <AuthProvider>
+        <TooltipProvider>
+          <Toaster />
+          <Router />
+        </TooltipProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

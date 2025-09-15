@@ -12,6 +12,7 @@ import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 import { 
   CheckCircle, 
   Shield, 
@@ -105,6 +106,7 @@ function RegistrationBenefits() {
 export default function RegisterPage() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const { checkAuth } = useAuth();
   
   const form = useForm<RegisterForm>({
     resolver: zodResolver(registerSchema),
@@ -123,11 +125,19 @@ export default function RegisterPage() {
       const response = await apiRequest("POST", "/api/auth/register", data);
       return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // Store session token from registration response
+      if (data.sessionToken) {
+        localStorage.setItem("sessionToken", data.sessionToken);
+      }
+      
       toast({
         title: "Registration Successful!",
         description: "Welcome to DTF Auto-Nesting Pro. Your free trial has started.",
       });
+      
+      // Check auth to update context, then navigate
+      checkAuth();
       navigate("/dashboard");
     },
     onError: (error: any) => {
