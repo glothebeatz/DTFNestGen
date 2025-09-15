@@ -118,6 +118,11 @@ export default function DTFNesting() {
   const [algorithmComparison, setAlgorithmComparison] = useState<AlgorithmComparison | null>(null);
   const [isComparingAlgorithms, setIsComparingAlgorithms] = useState(false);
 
+  // Save/load state
+  const [isAutoSaveEnabled, setIsAutoSaveEnabled] = useState(true);
+  const [lastSaveTime, setLastSaveTime] = useState<Date | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
   // Export options state
   const [exportOptions, setExportOptions] = useState({
     includeColorSeparation: true,
@@ -348,6 +353,159 @@ export default function DTFNesting() {
       title: "Algorithm Result Applied",
       description: `Applied ${placements.length} placements from ${algorithmValue} algorithm.`,
     });
+  };
+
+  // Save project mutation
+  const saveProjectMutation = useMutation({
+    mutationFn: async () => {
+      if (!currentProject?.id) throw new Error("No project to save");
+      
+      // Prepare placement data for save
+      const placementData = placedInstances.map(instance => ({
+        designId: instance.designId,
+        projectId: currentProject.id,
+        x: instance.x,
+        y: instance.y,
+        width: instance.width,
+        height: instance.height,
+        rotation: instance.rotation
+      }));
+
+      const res = await apiRequest("POST", `/api/projects/${currentProject.id}/save`, {
+        canvasSettings,
+        placements: placementData
+      });
+      return res.json();
+    },
+    onSuccess: (data) => {
+      // Use server-provided timestamp instead of client timestamp
+      const serverTimestamp = data.project?.lastSavedAt ? new Date(data.project.lastSavedAt) : new Date();
+      setLastSaveTime(serverTimestamp);
+      setHasUnsavedChanges(false);
+      
+      // Update current project with server data
+      if (data.project) {
+        setCurrentProject(data.project);
+      }
+      
+      // Invalidate all related queries to ensure UI consistency
+      if (currentProject?.id) {
+        queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/projects", currentProject.id, "designs"] });
+        queryClient.invalidateQueries({ queryKey: ["/api/projects", currentProject.id, "placements"] });
+      }
+      
+      toast({
+        title: "Project Saved",
+        description: `${currentProject?.name || 'Project'} saved successfully with ${placedInstances.length} design placements.`,
+      });
+    },
+    onError: (error) => {
+      console.error('Save error:', error);
+      toast({
+        title: "Save Failed",
+        description: "Failed to save project. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
+  // Load project mutation
+  const loadProjectMutation = useMutation({
+    mutationFn: async (projectId: string) => {
+      const res = await apiRequest("GET", `/api/projects/${projectId}/load`);
+      return res.json();
+    },
+    onSuccess: (data) => {
+      const { project, designs, placements, canvasSettings: savedCanvasSettings } = data;
+      
+      // Update project
+      setCurrentProject(project);
+      
+      // Update canvas settings if saved
+      if (savedCanvasSettings) {
+        setCanvasSettings(prev => ({
+          ...prev,
+          ...savedCanvasSettings
+        }));
+      }
+      
+      // Convert placements back to design placements format
+      const loadedPlacements: DesignPlacement[] = placements.map((p: any) => ({
+        designId: p.designId,
+        x: p.x,
+        y: p.y,
+        width: p.width,
+        height: p.height,
+        rotation: p.rotation || 0
+      }));
+      
+      setPlacedInstances(loadedPlacements);
+      setLastSaveTime(project.lastSavedAt ? new Date(project.lastSavedAt) : null);
+      setHasUnsavedChanges(false);
+      
+      // Invalidate all related queries to ensure complete UI refresh
+      queryClient.invalidateQueries({ queryKey: ["/api/projects"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/projects", project.id, "designs"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/projects", project.id, "placements"] });
+      
+      toast({
+        title: "Project Loaded",
+        description: `${project.name} loaded with ${loadedPlacements.length} design placements.`,
+      });
+    },
+    onError: (error) => {
+      console.error('Load error:', error);
+      toast({
+        title: "Load Failed",
+        description: "Failed to load project. Please try again.",
+        variant: "destructive"
+      });
+    }
+  });
+
+  // Auto-save functionality
+  useEffect(() => {
+    if (!isAutoSaveEnabled || !currentProject?.id || !hasUnsavedChanges) return;
+    
+    const autoSaveTimer = setTimeout(() => {
+      if (placedInstances.length > 0) {
+        saveProjectMutation.mutate();
+      }
+    }, 10000); // Auto-save after 10 seconds of inactivity
+    
+    return () => clearTimeout(autoSaveTimer);
+  }, [hasUnsavedChanges, placedInstances, canvasSettings, isAutoSaveEnabled, currentProject?.id]);
+
+  // Mark changes as unsaved when state changes
+  useEffect(() => {
+    if (currentProject?.id) {
+      setHasUnsavedChanges(true);
+    }
+  }, [placedInstances, canvasSettings]);
+
+  const handleSaveProject = () => {
+    if (!currentProject?.id) {
+      toast({
+        title: "No Project",
+        description: "Please create a project first.",
+        variant: "destructive"
+      });
+      return;
+    }
+    saveProjectMutation.mutate();
+  };
+
+  const handleLoadProject = () => {
+    if (!currentProject?.id) {
+      toast({
+        title: "No Project",
+        description: "Please select a project to load.",
+        variant: "destructive"
+      });
+      return;
+    }
+    loadProjectMutation.mutate(currentProject.id);
   };
 
   // Color separation export functionality
@@ -808,19 +966,54 @@ export default function DTFNesting() {
             </Button>
           </div>
           
-          {/* New Project / Save */}
-          <div className="flex gap-2">
+          {/* New Project / Save / Load */}
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <Button 
+                className="flex-1" 
+                onClick={handleNewProject}
+                disabled={createProjectMutation.isPending}
+                data-testid="button-new-project"
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                New Project
+              </Button>
+              <Button 
+                variant="outline" 
+                onClick={handleLoadProject}
+                disabled={!currentProject || loadProjectMutation.isPending}
+                data-testid="button-load-project"
+                title="Load Project State"
+              >
+                {loadProjectMutation.isPending ? 'Loading...' : 'Load'}
+              </Button>
+            </div>
+            
+            {/* Save Status Indicator */}
+            {currentProject && (
+              <div className="text-xs text-muted-foreground px-2 py-1 bg-muted rounded">
+                {hasUnsavedChanges ? (
+                  <span className="text-orange-600">• Unsaved changes</span>
+                ) : lastSaveTime ? (
+                  <span className="text-green-600">• Saved at {lastSaveTime.toLocaleTimeString()}</span>
+                ) : (
+                  <span>• Not saved yet</span>
+                )}
+                {isAutoSaveEnabled && (
+                  <span className="ml-2 text-blue-600">(Auto-save on)</span>
+                )}
+              </div>
+            )}
             <Button 
-              className="flex-1" 
-              onClick={handleNewProject}
-              disabled={createProjectMutation.isPending}
-              data-testid="button-new-project"
+              variant="outline" 
+              size="icon" 
+              onClick={handleSaveProject}
+              disabled={!currentProject || saveProjectMutation.isPending}
+              data-testid="button-save-project"
+              title={hasUnsavedChanges ? "Save Project (Unsaved Changes)" : "Save Project"}
+              className={hasUnsavedChanges ? "border-orange-500 text-orange-500" : ""}
             >
-              <Plus className="w-4 h-4 mr-2" />
-              New Project
-            </Button>
-            <Button variant="outline" size="icon" data-testid="button-save-project">
-              <Save className="w-4 h-4" />
+              <Save className={`w-4 h-4 ${saveProjectMutation.isPending ? 'animate-spin' : ''}`} />
             </Button>
             
             {/* Professional DTF Export Menu */}

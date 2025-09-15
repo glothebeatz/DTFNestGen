@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertProjectSchema, insertDesignSchema } from "@shared/schema";
+import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema } from "@shared/schema";
 import multer from "multer";
 
 const upload = multer({ 
@@ -125,6 +125,123 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(204).send();
     } catch (error) {
       res.status(500).json({ message: "Failed to delete design" });
+    }
+  });
+
+  // Project save/load endpoints
+  app.post("/api/projects/:id/save", async (req, res) => {
+    try {
+      const { canvasSettings, placements } = req.body;
+      
+      if (!canvasSettings || !Array.isArray(placements)) {
+        return res.status(400).json({ message: "Invalid save data - canvasSettings and placements array required" });
+      }
+
+      // Get all valid designs for this project to validate placement designIds
+      const projectDesigns = await storage.getDesignsByProject(req.params.id);
+      const validDesignIds = new Set(projectDesigns.map(design => design.id));
+
+      // Validate placements and ensure designIds belong to this project
+      const validatedPlacements = placements.map(placement => {
+        // Check if designId belongs to this project
+        if (!validDesignIds.has(placement.designId)) {
+          throw new Error(`Design ID ${placement.designId} does not belong to project ${req.params.id}`);
+        }
+        
+        return insertDesignPlacementSchema.parse({
+          ...placement,
+          projectId: req.params.id
+        });
+      });
+
+      const project = await storage.saveProjectState(req.params.id, canvasSettings, validatedPlacements);
+      if (!project) {
+        return res.status(404).json({ message: "Project not found" });
+      }
+      
+      res.json({ 
+        message: "Project saved successfully", 
+        project,
+        placementsCount: validatedPlacements.length
+      });
+    } catch (error) {
+      console.error('Save project error:', error);
+      if (error instanceof Error && error.message.includes('does not belong to project')) {
+        res.status(400).json({ message: error.message });
+      } else {
+        res.status(500).json({ message: "Failed to save project" });
+      }
+    }
+  });
+
+  app.get("/api/projects/:id/load", async (req, res) => {
+    try {
+      const project = await storage.getProject(req.params.id);
+      if (!project) {
+        return res.status(404).json({ message: "Project not found" });
+      }
+
+      const designs = await storage.getDesignsByProject(req.params.id);
+      const placements = await storage.getDesignPlacementsByProject(req.params.id);
+
+      res.json({
+        project,
+        designs,
+        placements,
+        canvasSettings: project.canvasSettings
+      });
+    } catch (error) {
+      console.error('Load project error:', error);
+      res.status(500).json({ message: "Failed to load project" });
+    }
+  });
+
+  // Design placement routes
+  app.get("/api/projects/:projectId/placements", async (req, res) => {
+    try {
+      const placements = await storage.getDesignPlacementsByProject(req.params.projectId);
+      res.json(placements);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch design placements" });
+    }
+  });
+
+  app.post("/api/projects/:projectId/placements", async (req, res) => {
+    try {
+      const placementData = {
+        ...req.body,
+        projectId: req.params.projectId
+      };
+      
+      const validatedData = insertDesignPlacementSchema.parse(placementData);
+      const placement = await storage.createDesignPlacement(validatedData);
+      res.status(201).json(placement);
+    } catch (error) {
+      res.status(400).json({ message: "Invalid placement data" });
+    }
+  });
+
+  app.put("/api/placements/:id", async (req, res) => {
+    try {
+      const placement = await storage.updateDesignPlacement(req.params.id, req.body);
+      if (!placement) {
+        return res.status(404).json({ message: "Placement not found" });
+      }
+      res.json(placement);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update placement" });
+    }
+  });
+
+  app.delete("/api/placements/:id", async (req, res) => {
+    try {
+      const deleted = await storage.deleteDesignPlacement(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ message: "Placement not found" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete placement" });
     }
   });
 

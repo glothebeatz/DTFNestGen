@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, real, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, real, integer, boolean, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -16,6 +16,9 @@ export const projects = pgTable("projects", {
   canvasHeight: real("canvas_height").notNull(),
   unit: text("unit").notNull().default("mm"),
   materialCostPerCm2: real("material_cost_per_cm2").notNull().default(0.05),
+  // Canvas settings for save/load functionality
+  canvasSettings: jsonb("canvas_settings"), // Complete canvas configuration
+  lastSavedAt: timestamp("last_saved_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -27,11 +30,24 @@ export const designs = pgTable("designs", {
   filename: text("filename").notNull(),
   width: real("width").notNull(),
   height: real("height").notNull(),
-  x: real("x").notNull().default(0),
-  y: real("y").notNull().default(0),
-  rotation: integer("rotation").notNull().default(0),
-  copies: integer("copies").notNull().default(1),
+  x: real("x").notNull().default(0), // Legacy - for backward compatibility
+  y: real("y").notNull().default(0), // Legacy - for backward compatibility  
+  rotation: integer("rotation").notNull().default(0), // Legacy - for backward compatibility
+  copies: integer("copies").notNull().default(1), // Legacy - for backward compatibility
   fileData: text("file_data"), // base64 encoded image data
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// New table for design placements (instances) - separates designs from their placements
+export const designPlacements = pgTable("design_placements", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  projectId: varchar("project_id").references(() => projects.id).notNull(),
+  designId: varchar("design_id").references(() => designs.id).notNull(),
+  x: real("x").notNull(),
+  y: real("y").notNull(),
+  width: real("width").notNull(),
+  height: real("height").notNull(),
+  rotation: integer("rotation").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -51,9 +67,16 @@ export const insertDesignSchema = createInsertSchema(designs).omit({
   createdAt: true,
 });
 
+export const insertDesignPlacementSchema = createInsertSchema(designPlacements).omit({
+  id: true,
+  createdAt: true,
+});
+
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type InsertProject = z.infer<typeof insertProjectSchema>;
 export type Project = typeof projects.$inferSelect;
 export type InsertDesign = z.infer<typeof insertDesignSchema>;
 export type Design = typeof designs.$inferSelect;
+export type InsertDesignPlacement = z.infer<typeof insertDesignPlacementSchema>;
+export type DesignPlacement = typeof designPlacements.$inferSelect;
