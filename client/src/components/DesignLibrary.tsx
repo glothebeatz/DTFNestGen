@@ -46,6 +46,7 @@ export default function DesignLibrary({
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [selectedDesigns, setSelectedDesigns] = useState<Set<string>>(new Set());
   const [showAnalytics, setShowAnalytics] = useState(false);
+  const [imageErrors, setImageErrors] = useState<Set<string>>(new Set());
 
   // Advanced upload state for categorization
   const [uploadCategory, setUploadCategory] = useState("uncategorized");
@@ -351,6 +352,52 @@ export default function DesignLibrary({
     }
   };
 
+  const renderDesignThumbnail = (design: Design, size: 'small' | 'large' = 'small') => {
+    const sizeClasses = size === 'large' ? 'w-15 h-15' : 'w-6 h-6';
+    const padding = size === 'large' ? 'p-1' : 'p-0.5';
+    const hasImageError = imageErrors.has(design.id);
+    
+    if (design.fileData && !hasImageError) {
+      // Extract file extension from filename to determine format with null safety
+      const filename = design.filename || 'unknown.png';
+      const fileExtension = filename.toLowerCase().split('.').pop();
+      let mimeType = 'image/png'; // default
+      
+      if (fileExtension === 'jpg' || fileExtension === 'jpeg') {
+        mimeType = 'image/jpeg';
+      } else if (fileExtension === 'svg') {
+        mimeType = 'image/svg+xml';
+      }
+      
+      const imageSrc = `data:${mimeType};base64,${design.fileData}`;
+      
+      return (
+        <div className={`${sizeClasses} bg-white dark:bg-gray-800 rounded border border-border ${padding} flex items-center justify-center overflow-hidden`}>
+          <img 
+            src={imageSrc} 
+            alt={design.name}
+            className="w-full h-full object-contain"
+            onError={() => {
+              // Use React state to handle errors safely
+              setImageErrors(prev => {
+                const newSet = new Set(prev);
+                newSet.add(design.id);
+                return newSet;
+              });
+            }}
+          />
+        </div>
+      );
+    } else {
+      // Fallback to category icon if no image data or image error
+      return (
+        <div className={`${sizeClasses} bg-primary/20 rounded border border-primary/30 flex items-center justify-center flex-shrink-0`}>
+          {getDesignIcon(design)}
+        </div>
+      );
+    }
+  };
+
   const formatFileSize = (bytes?: number | null) => {
     if (!bytes) return "Unknown";
     if (bytes < 1024) return `${bytes} B`;
@@ -596,24 +643,39 @@ export default function DesignLibrary({
                 onClick={() => handleDesignClick(design)}
                 data-testid={`design-item-${design.id}`}
               >
-                <div className="flex items-start gap-2">
-                  <Checkbox
-                    checked={selectedDesigns.has(design.id)}
-                    onCheckedChange={(checked) => handleDesignSelect(design.id, checked as boolean)}
-                    onClick={(e) => e.stopPropagation()}
-                    className="mt-1"
-                    data-testid={`checkbox-select-${design.id}`}
-                  />
+                <div className="flex flex-col gap-2">
+                  {/* Thumbnail Section */}
+                  <div className="relative">
+                    <div 
+                      className="cursor-pointer transition-transform hover:scale-105"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        // Add design to canvas when thumbnail is clicked
+                        handleDesignClick(design);
+                      }}
+                      data-testid={`thumbnail-${design.id}`}
+                    >
+                      {renderDesignThumbnail(design, 'large')}
+                    </div>
+                    <Checkbox
+                      checked={selectedDesigns.has(design.id)}
+                      onCheckedChange={(checked) => handleDesignSelect(design.id, checked as boolean)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute top-1 right-1 bg-white dark:bg-gray-800 border border-border rounded"
+                      data-testid={`checkbox-select-${design.id}`}
+                    />
+                  </div>
+                  
+                  {/* Design Info */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1 mb-1">
-                      {getDesignIcon(design)}
                       <p className="text-xs font-medium text-foreground truncate" title={design.name}>
                         {design.name}
                       </p>
                     </div>
                     <div className="space-y-1">
                       <p className="text-xs text-muted-foreground">
-                        {design.width}×{design.height}mm
+                        {design.width}×{design.height}mm • {formatFileSize(design.fileSize)}
                       </p>
                       {design.customerName && (
                         <Badge variant="outline" className="text-xs">
@@ -697,8 +759,16 @@ export default function DesignLibrary({
                     onClick={(e) => e.stopPropagation()}
                     data-testid={`checkbox-select-${design.id}`}
                   />
-                  <div className="w-6 h-6 bg-primary/20 rounded border border-primary/30 flex items-center justify-center flex-shrink-0">
-                    {getDesignIcon(design)}
+                  <div 
+                    className="cursor-pointer transition-transform hover:scale-110 flex-shrink-0"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      // Add design to canvas when thumbnail is clicked
+                      handleDesignClick(design);
+                    }}
+                    data-testid={`thumbnail-list-${design.id}`}
+                  >
+                    {renderDesignThumbnail(design, 'small')}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
