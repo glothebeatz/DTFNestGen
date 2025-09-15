@@ -4,15 +4,17 @@ import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import Canvas from "@/components/Canvas";
 import DesignLibrary from "@/components/DesignLibrary";
+import LayoutTemplates from "@/components/LayoutTemplates";
 import CanvasControls from "@/components/CanvasControls";
 import PropertiesPanel from "@/components/PropertiesPanel";
 import AlgorithmComparisonDisplay from "@/components/AlgorithmComparison";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Moon, Sun, Plus, Save, Download, ChevronDown, FileText, Layers, FileImage } from "lucide-react";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
-import type { Project, Design } from "@shared/schema";
+import type { Project, Design, LayoutTemplate } from "@shared/schema";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary, AlgorithmComparison, AlgorithmResult } from "@/types/dtf";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
 import { calculateEfficiency } from "@/algorithms/geometryUtils";
@@ -69,6 +71,9 @@ export default function DTFNesting() {
   // Current project state
   const [currentProject, setCurrentProject] = useState<Project | null>(null);
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null);
+  
+  // Tab state for controlled mode
+  const [activeTab, setActiveTab] = useState<string>("designs");
   
   // Track placed instances separately from designs
   const [placedInstances, setPlacedInstances] = useState<DesignPlacement[]>([]);
@@ -487,6 +492,57 @@ export default function DTFNesting() {
       });
     }
   });
+
+  // Handle loading layout templates
+  const handleLoadTemplate = (template: LayoutTemplate) => {
+    try {
+      // Validate template unit to ensure type safety
+      const validUnit: "mm" | "in" = template.unit === "in" ? "in" : "mm";
+      
+      // Update canvas settings if they match or are compatible
+      if (template.canvasSettings && typeof template.canvasSettings === 'object' && template.canvasSettings !== null) {
+        // Type guard for canvasSettings - only spread if it's a valid object
+        const safeCanvasSettings = template.canvasSettings as Partial<CanvasSettings>;
+        setCanvasSettings(prev => ({
+          ...prev,
+          ...safeCanvasSettings,
+          width: template.canvasWidth,
+          height: template.canvasHeight,
+          unit: validUnit,
+        }));
+      } else {
+        // Update basic canvas dimensions
+        setCanvasSettings(prev => ({
+          ...prev,
+          width: template.canvasWidth,
+          height: template.canvasHeight,
+          unit: validUnit,
+        }));
+      }
+
+      // Clear existing placements and apply template placements
+      if (template.designPlacements && Array.isArray(template.designPlacements)) {
+        setPlacedInstances(template.designPlacements);
+      } else {
+        setPlacedInstances([]);
+      }
+
+      // Mark as having unsaved changes since template was applied
+      setHasUnsavedChanges(true);
+
+      toast({
+        title: "Template Loaded",
+        description: `"${template.name}" has been applied to your canvas.`,
+      });
+    } catch (error) {
+      console.error('Template load error:', error);
+      toast({
+        title: "Template Load Failed",
+        description: "Failed to apply template. Please try again.",
+        variant: "destructive"
+      });
+    }
+  };
 
   // Auto-save functionality
   useEffect(() => {
@@ -1141,13 +1197,43 @@ export default function DTFNesting() {
           onCompareAlgorithms={handleCompareAlgorithms}
         />
 
-        {/* Design Library */}
-        <DesignLibrary 
-          projectId={currentProject?.id}
-          designs={designs}
-          onDesignSelect={setSelectedDesignId}
-          selectedDesignId={selectedDesignId}
-        />
+        {/* Design Library & Layout Templates */}
+        <div className="flex-1 overflow-hidden">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="h-full flex flex-col">
+            <TabsList className="grid w-full grid-cols-2 mx-4 mt-2 relative z-10">
+              <TabsTrigger 
+                value="designs" 
+                data-testid="tab-designs"
+                className="cursor-pointer"
+              >
+                Designs
+              </TabsTrigger>
+              <TabsTrigger 
+                value="templates" 
+                data-testid="tab-templates"
+                className="cursor-pointer"
+              >
+                Templates
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="designs" className="flex-1 overflow-hidden mt-2">
+              <DesignLibrary 
+                projectId={currentProject?.id}
+                designs={designs}
+                onDesignSelect={setSelectedDesignId}
+                selectedDesignId={selectedDesignId}
+              />
+            </TabsContent>
+            <TabsContent value="templates" className="flex-1 overflow-hidden mt-2 px-4">
+              <LayoutTemplates
+                currentProject={currentProject}
+                canvasSettings={canvasSettings}
+                placedInstances={placedInstances}
+                onLoadTemplate={handleLoadTemplate}
+              />
+            </TabsContent>
+          </Tabs>
+        </div>
       </div>
 
       {/* Main Canvas Area */}

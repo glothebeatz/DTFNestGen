@@ -110,6 +110,43 @@ export const jobs = pgTable("jobs", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+// Layout Templates System
+export const layoutTemplates = pgTable("layout_templates", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: text("name").notNull(),
+  description: text("description"),
+  
+  // Template categorization
+  category: text("category").notNull().default("custom"), // "smart", "customer-specific", "standard", "custom"
+  customerName: text("customer_name"), // For customer-specific templates
+  
+  // Canvas configuration
+  canvasWidth: real("canvas_width").notNull(),
+  canvasHeight: real("canvas_height").notNull(),
+  unit: text("unit").notNull().default("mm"),
+  
+  // Template settings and metadata
+  canvasSettings: jsonb("canvas_settings"), // Complete canvas configuration
+  designPlacements: jsonb("design_placements"), // Stored design placements pattern
+  
+  // Template analytics and usage
+  usageCount: integer("usage_count").notNull().default(0),
+  lastUsedAt: timestamp("last_used_at"),
+  isPublic: boolean("is_public").notNull().default(false), // Public templates available to all users
+  
+  // Template optimization data
+  averageUtilization: real("average_utilization").default(0), // Average efficiency when using this template
+  designCount: integer("design_count").default(0), // Number of designs this template is optimized for
+  targetDesignTypes: jsonb("target_design_types").default([]), // Array of design categories this works well with
+  
+  // Template metadata
+  tags: jsonb("tags").default([]), // Tags for organization and search
+  createdBy: text("created_by"), // User who created the template
+  
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
   password: true,
@@ -173,3 +210,18 @@ export type InsertJob = z.infer<typeof insertJobSchema>;
 export type UpdateJob = z.infer<typeof updateJobSchema>;
 export type JobStatusUpdate = z.infer<typeof jobStatusUpdateSchema>;
 export type Job = typeof jobs.$inferSelect;
+
+export const insertLayoutTemplateSchema = createInsertSchema(layoutTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  tags: z.array(z.string()).optional().default([]),
+  targetDesignTypes: z.array(z.string()).optional().default([]),
+});
+
+export type InsertLayoutTemplate = z.infer<typeof insertLayoutTemplateSchema>;
+export type LayoutTemplate = typeof layoutTemplates.$inferSelect & {
+  tags?: string[] | null;
+  targetDesignTypes?: string[] | null;
+};

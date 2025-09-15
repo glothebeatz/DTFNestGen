@@ -1,4 +1,4 @@
-import { type User, type InsertUser, type Project, type InsertProject, type Design, type InsertDesign, type DesignPlacement, type InsertDesignPlacement, type Job, type InsertJob, users, projects, designs, designPlacements, jobs } from "@shared/schema";
+import { type User, type InsertUser, type Project, type InsertProject, type Design, type InsertDesign, type DesignPlacement, type InsertDesignPlacement, type Job, type InsertJob, type LayoutTemplate, type InsertLayoutTemplate, users, projects, designs, designPlacements, jobs, layoutTemplates } from "@shared/schema";
 import { randomUUID } from "crypto";
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
@@ -42,6 +42,17 @@ export interface IStorage {
   updateJob(id: string, job: Partial<Job>): Promise<Job | undefined>;
   deleteJob(id: string): Promise<boolean>;
   updateJobStatus(id: string, status: string): Promise<Job | undefined>;
+  
+  // Layout Templates Management methods
+  getLayoutTemplate(id: string): Promise<LayoutTemplate | undefined>;
+  getLayoutTemplates(): Promise<LayoutTemplate[]>;
+  getLayoutTemplatesByCategory(category: string): Promise<LayoutTemplate[]>;
+  getLayoutTemplatesByCustomer(customerName: string): Promise<LayoutTemplate[]>;
+  getPublicLayoutTemplates(): Promise<LayoutTemplate[]>;
+  createLayoutTemplate(template: InsertLayoutTemplate): Promise<LayoutTemplate>;
+  updateLayoutTemplate(id: string, template: Partial<LayoutTemplate>): Promise<LayoutTemplate | undefined>;
+  deleteLayoutTemplate(id: string): Promise<boolean>;
+  updateTemplateUsage(id: string): Promise<LayoutTemplate | undefined>;
 }
 
 export class MemStorage implements IStorage {
@@ -50,6 +61,7 @@ export class MemStorage implements IStorage {
   private designs: Map<string, Design>;
   private designPlacements: Map<string, DesignPlacement>;
   private jobs: Map<string, Job>;
+  private layoutTemplates: Map<string, LayoutTemplate>;
 
   constructor() {
     this.users = new Map();
@@ -57,6 +69,7 @@ export class MemStorage implements IStorage {
     this.designs = new Map();
     this.designPlacements = new Map();
     this.jobs = new Map();
+    this.layoutTemplates = new Map();
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -331,6 +344,92 @@ export class MemStorage implements IStorage {
     this.jobs.set(id, updated);
     return updated;
   }
+
+  // Layout Templates Management methods
+  async getLayoutTemplate(id: string): Promise<LayoutTemplate | undefined> {
+    return this.layoutTemplates.get(id);
+  }
+
+  async getLayoutTemplates(): Promise<LayoutTemplate[]> {
+    return Array.from(this.layoutTemplates.values())
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async getLayoutTemplatesByCategory(category: string): Promise<LayoutTemplate[]> {
+    return Array.from(this.layoutTemplates.values())
+      .filter(template => template.category === category)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async getLayoutTemplatesByCustomer(customerName: string): Promise<LayoutTemplate[]> {
+    return Array.from(this.layoutTemplates.values())
+      .filter(template => template.customerName === customerName)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async getPublicLayoutTemplates(): Promise<LayoutTemplate[]> {
+    return Array.from(this.layoutTemplates.values())
+      .filter(template => template.isPublic)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async createLayoutTemplate(insertTemplate: InsertLayoutTemplate): Promise<LayoutTemplate> {
+    const id = randomUUID();
+    const now = new Date();
+    const template: LayoutTemplate = {
+      ...insertTemplate,
+      unit: insertTemplate.unit || "mm", // Ensure unit has a default value
+      category: insertTemplate.category || "custom", // Ensure category has a default value
+      description: insertTemplate.description || null, // Ensure description has a default value
+      canvasSettings: insertTemplate.canvasSettings || null, // Ensure canvasSettings has a default value
+      designPlacements: insertTemplate.designPlacements || null, // Ensure designPlacements has a default value
+      customerName: insertTemplate.customerName || null, // Ensure customerName has a default value
+      lastUsedAt: insertTemplate.lastUsedAt || null, // Ensure lastUsedAt has a default value
+      usageCount: insertTemplate.usageCount || 0,
+      averageUtilization: insertTemplate.averageUtilization || null, // Ensure averageUtilization has a default value
+      designCount: insertTemplate.designCount || null, // Ensure designCount has a default value
+      createdBy: insertTemplate.createdBy || null, // Ensure createdBy has a default value
+      isPublic: insertTemplate.isPublic !== undefined ? insertTemplate.isPublic : false,
+      tags: Array.isArray(insertTemplate.tags) ? insertTemplate.tags : [],
+      targetDesignTypes: Array.isArray(insertTemplate.targetDesignTypes) ? insertTemplate.targetDesignTypes : [],
+      id,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.layoutTemplates.set(id, template);
+    return template;
+  }
+
+  async updateLayoutTemplate(id: string, updates: Partial<LayoutTemplate>): Promise<LayoutTemplate | undefined> {
+    const existing = this.layoutTemplates.get(id);
+    if (!existing) return undefined;
+    
+    const updated: LayoutTemplate = { 
+      ...existing, 
+      ...updates, 
+      updatedAt: new Date()
+    };
+    this.layoutTemplates.set(id, updated);
+    return updated;
+  }
+
+  async deleteLayoutTemplate(id: string): Promise<boolean> {
+    return this.layoutTemplates.delete(id);
+  }
+
+  async updateTemplateUsage(id: string): Promise<LayoutTemplate | undefined> {
+    const existing = this.layoutTemplates.get(id);
+    if (!existing) return undefined;
+    
+    const updated: LayoutTemplate = {
+      ...existing,
+      usageCount: (existing.usageCount || 0) + 1,
+      lastUsedAt: new Date(),
+      updatedAt: new Date()
+    };
+    this.layoutTemplates.set(id, updated);
+    return updated;
+  }
 }
 
 // Database connection
@@ -554,6 +653,114 @@ export class PostgreSQLStorage implements IStorage {
       .where(eq(jobs.id, id))
       .returning();
     return result[0];
+  }
+
+  // Layout Templates Management methods
+  async getLayoutTemplate(id: string): Promise<LayoutTemplate | undefined> {
+    const result = await db.select().from(layoutTemplates).where(eq(layoutTemplates.id, id)).limit(1);
+    const template = result[0];
+    if (!template) return undefined;
+    return {
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    };
+  }
+
+  async getLayoutTemplates(): Promise<LayoutTemplate[]> {
+    const results = await db.select().from(layoutTemplates).orderBy(desc(layoutTemplates.createdAt));
+    return results.map(template => ({
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    }));
+  }
+
+  async getLayoutTemplatesByCategory(category: string): Promise<LayoutTemplate[]> {
+    const results = await db.select().from(layoutTemplates)
+      .where(eq(layoutTemplates.category, category))
+      .orderBy(desc(layoutTemplates.createdAt));
+    return results.map(template => ({
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    }));
+  }
+
+  async getLayoutTemplatesByCustomer(customerName: string): Promise<LayoutTemplate[]> {
+    const results = await db.select().from(layoutTemplates)
+      .where(eq(layoutTemplates.customerName, customerName))
+      .orderBy(desc(layoutTemplates.createdAt));
+    return results.map(template => ({
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    }));
+  }
+
+  async getPublicLayoutTemplates(): Promise<LayoutTemplate[]> {
+    const results = await db.select().from(layoutTemplates)
+      .where(eq(layoutTemplates.isPublic, true))
+      .orderBy(desc(layoutTemplates.createdAt));
+    return results.map(template => ({
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    }));
+  }
+
+  async createLayoutTemplate(insertTemplate: InsertLayoutTemplate): Promise<LayoutTemplate> {
+    const result = await db.insert(layoutTemplates).values(insertTemplate).returning();
+    const template = result[0];
+    return {
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    };
+  }
+
+  async updateLayoutTemplate(id: string, updates: Partial<LayoutTemplate>): Promise<LayoutTemplate | undefined> {
+    const result = await db
+      .update(layoutTemplates)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(layoutTemplates.id, id))
+      .returning();
+    const template = result[0];
+    if (!template) return undefined;
+    return {
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    };
+  }
+
+  async deleteLayoutTemplate(id: string): Promise<boolean> {
+    const result = await db.delete(layoutTemplates).where(eq(layoutTemplates.id, id)).returning();
+    return result.length > 0;
+  }
+
+  async updateTemplateUsage(id: string): Promise<LayoutTemplate | undefined> {
+    // First get the current template
+    const current = await this.getLayoutTemplate(id);
+    if (!current) return undefined;
+    
+    // Update with incremented usage count
+    const result = await db
+      .update(layoutTemplates)
+      .set({ 
+        usageCount: (current.usageCount || 0) + 1,
+        lastUsedAt: new Date(),
+        updatedAt: new Date() 
+      })
+      .where(eq(layoutTemplates.id, id))
+      .returning();
+    const template = result[0];
+    if (!template) return undefined;
+    return {
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    };
   }
 }
 

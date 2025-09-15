@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema, insertJobSchema, updateJobSchema, jobStatusUpdateSchema } from "@shared/schema";
+import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema, insertJobSchema, updateJobSchema, jobStatusUpdateSchema, insertLayoutTemplateSchema } from "@shared/schema";
 import multer from "multer";
 
 const upload = multer({ 
@@ -378,6 +378,119 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(204).send();
     } catch (error) {
       res.status(500).json({ message: "Failed to delete job" });
+    }
+  });
+
+  // Layout Templates Management routes
+  app.get("/api/templates", async (req, res) => {
+    try {
+      const templates = await storage.getLayoutTemplates();
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch layout templates" });
+    }
+  });
+
+  app.get("/api/templates/category/:category", async (req, res) => {
+    try {
+      const templates = await storage.getLayoutTemplatesByCategory(req.params.category);
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch templates by category" });
+    }
+  });
+
+  app.get("/api/templates/customer/:customerName", async (req, res) => {
+    try {
+      const templates = await storage.getLayoutTemplatesByCustomer(req.params.customerName);
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch customer templates" });
+    }
+  });
+
+  app.get("/api/templates/public", async (req, res) => {
+    try {
+      const templates = await storage.getPublicLayoutTemplates();
+      res.json(templates);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch public templates" });
+    }
+  });
+
+  app.post("/api/templates", async (req, res) => {
+    try {
+      // Parse tags if they come as comma-separated string
+      const parseTags = (tagsInput: any): string[] => {
+        if (Array.isArray(tagsInput)) {
+          return tagsInput.filter(Boolean);
+        }
+        if (typeof tagsInput === 'string') {
+          return tagsInput.split(',').map(tag => tag.trim()).filter(Boolean);
+        }
+        return [];
+      };
+
+      const templateData = {
+        ...req.body,
+        tags: parseTags(req.body.tags),
+        targetDesignTypes: parseTags(req.body.targetDesignTypes),
+      };
+
+      const validatedData = insertLayoutTemplateSchema.parse(templateData);
+      const template = await storage.createLayoutTemplate(validatedData);
+      res.status(201).json(template);
+    } catch (error) {
+      console.error("Error creating layout template:", error);
+      res.status(400).json({ message: "Invalid template data" });
+    }
+  });
+
+  app.get("/api/templates/:id", async (req, res) => {
+    try {
+      const template = await storage.getLayoutTemplate(req.params.id);
+      if (!template) {
+        return res.status(404).json({ message: "Template not found" });
+      }
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch template" });
+    }
+  });
+
+  app.put("/api/templates/:id", async (req, res) => {
+    try {
+      const template = await storage.updateLayoutTemplate(req.params.id, req.body);
+      if (!template) {
+        return res.status(404).json({ message: "Template not found" });
+      }
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update template" });
+    }
+  });
+
+  app.patch("/api/templates/:id/use", async (req, res) => {
+    try {
+      const template = await storage.updateTemplateUsage(req.params.id);
+      if (!template) {
+        return res.status(404).json({ message: "Template not found" });
+      }
+      res.json(template);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to update template usage" });
+    }
+  });
+
+  app.delete("/api/templates/:id", async (req, res) => {
+    try {
+      const deleted = await storage.deleteLayoutTemplate(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ message: "Template not found" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete template" });
     }
   });
 
