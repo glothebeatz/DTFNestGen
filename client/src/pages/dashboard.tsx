@@ -41,10 +41,17 @@ function WelcomeSection() {
               {user.companyName} • Member since {user.memberSince}
             </CardDescription>
           </div>
-          <Badge className="bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
-            <Clock className="w-4 h-4 mr-2" />
-            {user.trialDaysLeft} days left in trial
-          </Badge>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Badge className="bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
+              <Clock className="w-4 h-4 mr-2" />
+              {user.trialDaysLeft} days left in trial
+            </Badge>
+            {user.trialDaysLeft <= 3 && (
+              <Badge className="bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 animate-pulse">
+                ⚡ Upgrade Now - Save 50%
+              </Badge>
+            )}
+          </div>
         </div>
       </CardHeader>
       <CardContent>
@@ -227,14 +234,26 @@ function AccountSection() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
-          <div>
-            <h4 className="font-medium text-gray-900 dark:text-white">Free Trial</h4>
-            <p className="text-sm text-gray-600 dark:text-gray-300">Expires in 12 days</p>
+        <div className="p-4 bg-gradient-to-r from-orange-50 to-red-50 dark:from-orange-900/20 dark:to-red-900/20 rounded-lg border border-orange-200 dark:border-orange-800">
+          <div className="text-center mb-3">
+            <Badge className="bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 mb-2">
+              🔥 Limited Time: 50% Off All Plans
+            </Badge>
           </div>
-          <Button size="sm" className="bg-orange-500 hover:bg-orange-600" data-testid="button-upgrade-now">
-            Upgrade Now
-          </Button>
+          <div className="flex items-center justify-between">
+            <div>
+              <h4 className="font-medium text-gray-900 dark:text-white">Free Trial</h4>
+              <p className="text-sm text-gray-600 dark:text-gray-300">Expires in 12 days</p>
+            </div>
+            <div className="text-center">
+              <Button size="sm" className="bg-orange-500 hover:bg-orange-600 font-semibold" data-testid="button-upgrade-now">
+                Upgrade Now - Save 50%
+              </Button>
+              <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Offer expires in 48 hours
+              </div>
+            </div>
+          </div>
         </div>
         
         <div className="grid grid-cols-2 gap-3">

@@ -19,15 +19,57 @@ import {
   BarChart3,
   Download
 } from "lucide-react";
+import { useState, useEffect } from "react";
+
+function StickyMobileCTA() {
+  const [isVisible, setIsVisible] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      // Show sticky CTA after scrolling past hero section (approx 800px)
+      setIsVisible(window.scrollY > 800);
+    };
+
+    window.addEventListener('scroll', handleScroll);
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  if (!isVisible) return null;
+
+  return (
+    <div className="fixed bottom-0 left-0 right-0 bg-orange-500 text-white p-3 sm:p-4 z-50 shadow-lg md:hidden">
+      <div className="flex items-center justify-between max-w-sm mx-auto">
+        <div className="flex-1">
+          <div className="font-semibold text-sm">Save 25% on Material Costs</div>
+          <div className="text-xs opacity-90">14-day free trial • No credit card</div>
+        </div>
+        <Link href="/register">
+          <Button 
+            size="sm" 
+            className="bg-white text-orange-600 hover:bg-gray-100 font-semibold px-4 py-2 ml-3"
+            data-testid="button-sticky-trial"
+          >
+            Start Free Trial
+          </Button>
+        </Link>
+      </div>
+    </div>
+  );
+}
 
 function HeroSection() {
   return (
     <section className="bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-blue-950 dark:to-indigo-900 py-20">
       <div className="container mx-auto px-4 text-center">
         <div className="max-w-4xl mx-auto">
-          <Badge className="mb-6 bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300" data-testid="badge-hero">
-            Used by 500+ Print Shops
-          </Badge>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6 mb-6">
+            <Badge className="bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300" data-testid="badge-hero">
+              Used by 500+ Print Shops
+            </Badge>
+            <Badge className="bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 animate-pulse" data-testid="badge-limited-time">
+              🔥 Limited Time: 50% Off First Month
+            </Badge>
+          </div>
           
           <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-gray-900 dark:text-white mb-6" data-testid="heading-hero">
             Save 25% on DTF Material Costs with{" "}
@@ -69,11 +111,15 @@ function HeroSection() {
             </div>
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
-              <span>No setup required</span>
+              <span>No credit card required</span>
             </div>
             <div className="flex items-center gap-2">
               <Users className="w-4 h-4 sm:w-5 sm:h-5 text-green-500" />
               <span>500+ happy customers</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 sm:w-5 sm:h-5 text-orange-500" />
+              <span>Setup in under 2 minutes</span>
             </div>
           </div>
         </div>
@@ -593,6 +639,7 @@ function FAQSection() {
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-background">
+      <StickyMobileCTA />
       <HeroSection />
       <ProblemSolutionSection />
       <FeatureShowcase />
