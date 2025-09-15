@@ -5,8 +5,41 @@ import { z } from "zod";
 
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
+  
+  // Authentication fields
+  email: text("email").notNull().unique(),
   password: text("password").notNull(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  emailVerificationToken: text("email_verification_token"),
+  passwordResetToken: text("password_reset_token"),
+  passwordResetTokenExpiry: timestamp("password_reset_token_expiry"),
+  
+  // Business information
+  firstName: text("first_name").notNull(),
+  lastName: text("last_name").notNull(),
+  companyName: text("company_name").notNull(),
+  monthlyDTFVolume: text("monthly_dtf_volume"), // "small", "medium", "large", "enterprise"
+  currentChallenges: text("current_challenges"), // Captured during onboarding
+  
+  // Trial and subscription management
+  planType: text("plan_type").notNull().default("trial"), // "trial", "starter", "professional", "enterprise"
+  trialStartDate: timestamp("trial_start_date").defaultNow(),
+  trialEndDate: timestamp("trial_end_date"),
+  subscriptionStatus: text("subscription_status").notNull().default("trial"), // "trial", "active", "cancelled", "past_due"
+  
+  // Onboarding and usage tracking
+  hasCompletedOnboarding: boolean("has_completed_onboarding").notNull().default(false),
+  designsProcessed: integer("designs_processed").notNull().default(0),
+  materialSavedCm2: real("material_saved_cm2").notNull().default(0),
+  moneySavedAmount: real("money_saved_amount").notNull().default(0),
+  lastLoginAt: timestamp("last_login_at"),
+  
+  // Session management
+  sessionToken: text("session_token"),
+  sessionExpiry: timestamp("session_expiry"),
+  
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
 export const projects = pgTable("projects", {
@@ -147,9 +180,50 @@ export const layoutTemplates = pgTable("layout_templates", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+// User registration schema - captures business information during signup
+export const insertUserSchema = createInsertSchema(users).omit({
+  id: true,
+  emailVerified: true,
+  emailVerificationToken: true,
+  passwordResetToken: true,
+  passwordResetTokenExpiry: true,
+  planType: true,
+  trialStartDate: true,
+  trialEndDate: true,
+  subscriptionStatus: true,
+  hasCompletedOnboarding: true,
+  designsProcessed: true,
+  materialSavedCm2: true,
+  moneySavedAmount: true,
+  lastLoginAt: true,
+  sessionToken: true,
+  sessionExpiry: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  email: z.string().email("Please enter a valid email address"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+  firstName: z.string().min(1, "First name is required"),
+  lastName: z.string().min(1, "Last name is required"),
+  companyName: z.string().min(1, "Company name is required"),
+  monthlyDTFVolume: z.enum(["small", "medium", "large", "enterprise"]).optional(),
+  currentChallenges: z.string().optional(),
+});
+
+// Login schema - simple email/password
+export const loginUserSchema = z.object({
+  email: z.string().email("Please enter a valid email address"),
+  password: z.string().min(1, "Password is required"),
+});
+
+// Password reset schemas
+export const requestPasswordResetSchema = z.object({
+  email: z.string().email("Please enter a valid email address"),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(1, "Reset token is required"),
+  password: z.string().min(8, "Password must be at least 8 characters"),
 });
 
 export const insertProjectSchema = createInsertSchema(projects).omit({
@@ -171,6 +245,9 @@ export const insertDesignPlacementSchema = createInsertSchema(designPlacements).
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
+export type LoginUser = z.infer<typeof loginUserSchema>;
+export type RequestPasswordReset = z.infer<typeof requestPasswordResetSchema>;
+export type ResetPassword = z.infer<typeof resetPasswordSchema>;
 export type User = typeof users.$inferSelect;
 export type InsertProject = z.infer<typeof insertProjectSchema>;
 export type Project = typeof projects.$inferSelect;
