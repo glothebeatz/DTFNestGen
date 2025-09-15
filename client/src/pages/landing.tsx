@@ -40,14 +40,16 @@ function HeroSection() {
           </p>
           
           <div className="flex flex-col sm:flex-row gap-4 justify-center mb-12">
-            <Button 
-              size="lg" 
-              className="bg-orange-500 hover:bg-orange-600 text-white px-8 py-4 text-lg font-semibold"
-              data-testid="button-start-trial"
-            >
-              Start Free Trial - No Credit Card Required
-              <ArrowRight className="ml-2 w-5 h-5" />
-            </Button>
+            <Link href="/register">
+              <Button 
+                size="lg" 
+                className="bg-orange-500 hover:bg-orange-600 text-white px-8 py-4 text-lg font-semibold"
+                data-testid="button-start-trial"
+              >
+                Start Free Trial - No Credit Card Required
+                <ArrowRight className="ml-2 w-5 h-5" />
+              </Button>
+            </Link>
             
             <Button 
               variant="outline" 
@@ -152,13 +154,15 @@ function ProblemSolutionSection() {
               <p className="text-gray-600 dark:text-gray-300 mb-6">
                 See how much money you could save with optimized DTF layouts
               </p>
-              <Button 
-                className="bg-orange-500 hover:bg-orange-600 text-white"
-                data-testid="button-roi-calculator"
-              >
-                <BarChart3 className="mr-2 w-5 h-5" />
-                Open ROI Calculator
-              </Button>
+              <Link href="/register">
+                <Button 
+                  className="bg-orange-500 hover:bg-orange-600 text-white"
+                  data-testid="button-roi-calculator"
+                >
+                  <BarChart3 className="mr-2 w-5 h-5" />
+                  Calculate Your Savings - Start Trial
+                </Button>
+              </Link>
             </div>
           </div>
         </div>
@@ -468,13 +472,15 @@ function PricingSection() {
                 </CardContent>
                 
                 <CardFooter>
-                  <Button 
-                    className={`w-full ${plan.popular ? 'bg-orange-500 hover:bg-orange-600' : ''}`}
-                    variant={plan.buttonVariant}
-                    data-testid={`button-plan-${index}`}
-                  >
-                    {plan.buttonText}
-                  </Button>
+                  <Link href={plan.name === "Enterprise" ? "/contact" : "/register"}>
+                    <Button 
+                      className={`w-full ${plan.popular ? 'bg-orange-500 hover:bg-orange-600' : ''}`}
+                      variant={plan.buttonVariant}
+                      data-testid={`button-plan-${index}`}
+                    >
+                      {plan.buttonText}
+                    </Button>
+                  </Link>
                 </CardFooter>
               </Card>
             ))}
@@ -568,12 +574,14 @@ function FAQSection() {
             <p className="text-gray-600 dark:text-gray-300 mb-6">
               Our support team is here to help you get the most out of DTF optimization
             </p>
-            <Button 
-              className="bg-orange-500 hover:bg-orange-600 text-white"
-              data-testid="button-contact-support"
-            >
-              Contact Support
-            </Button>
+            <Link href="/register">
+              <Button 
+                className="bg-orange-500 hover:bg-orange-600 text-white"
+                data-testid="button-contact-support"
+              >
+                Start Free Trial
+              </Button>
+            </Link>
           </div>
         </div>
       </div>

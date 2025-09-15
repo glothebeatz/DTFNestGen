@@ -11,6 +11,8 @@ import NotFound from "@/pages/not-found";
 import DTFNesting from "@/pages/dtf-nesting";
 import JobQueue from "@/pages/job-queue";
 import LandingPage from "@/pages/landing";
+import RegisterPage from "@/pages/register";
+import LoginPage from "@/pages/login";
 
 function Navigation() {
   const [location] = useLocation();
@@ -56,6 +58,8 @@ function Router() {
       <div className="p-4 pt-0">
         <Switch>
           <Route path="/" component={LandingPage} />
+          <Route path="/register" component={RegisterPage} />
+          <Route path="/login" component={LoginPage} />
           <Route path="/app" component={DTFNesting} />
           <Route path="/jobs" component={JobQueue} />
           <Route component={NotFound} />
