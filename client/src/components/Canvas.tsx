@@ -47,6 +47,7 @@ export default function Canvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isDragOverCanvas, setIsDragOverCanvas] = useState(false);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [dragDesignId, setDragDesignId] = useState<string | null>(null);
 
@@ -738,6 +739,30 @@ export default function Canvas({
     }
   };
 
+  // Canvas drag & drop handlers
+  const handleCanvasDragOver = (e: React.DragEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOverCanvas(true);
+  };
+
+  const handleCanvasDragLeave = (e: React.DragEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOverCanvas(false);
+  };
+
+  const handleCanvasDrop = (e: React.DragEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOverCanvas(false);
+    
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0 && onUploadDesigns) {
+      onUploadDesigns(files);
+    }
+  };
+
 
   // Update efficiency metrics
   useEffect(() => {
@@ -864,8 +889,57 @@ export default function Canvas({
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
+            onDragOver={handleCanvasDragOver}
+            onDragLeave={handleCanvasDragLeave}
+            onDrop={handleCanvasDrop}
             data-testid="canvas-main"
           />
+          
+          {/* Drag & Drop Overlay - shows when no designs and dragging */}
+          {(designs.length === 0 || isDragOverCanvas) && (
+            <div 
+              className={`
+                absolute inset-0 flex items-center justify-center rounded-lg transition-all duration-200 pointer-events-none
+                ${isDragOverCanvas 
+                  ? 'bg-blue-50/90 dark:bg-blue-900/30 border-2 border-dashed border-blue-500' 
+                  : designs.length === 0 
+                    ? 'bg-gray-50/70 dark:bg-gray-800/70 border-2 border-dashed border-gray-300 dark:border-gray-600' 
+                    : ''
+                }
+              `}
+            >
+              <div className="text-center p-8">
+                <div className={`p-4 rounded-full mb-4 mx-auto w-16 h-16 flex items-center justify-center ${
+                  isDragOverCanvas 
+                    ? 'bg-blue-100 dark:bg-blue-800/50'
+                    : 'bg-gray-200 dark:bg-gray-700'
+                }`}>
+                  <FolderOpen className={`w-8 h-8 ${
+                    isDragOverCanvas 
+                      ? 'text-blue-600 dark:text-blue-400'
+                      : 'text-gray-500 dark:text-gray-400'
+                  }`} />
+                </div>
+                <h3 className={`text-lg font-semibold mb-2 ${
+                  isDragOverCanvas 
+                    ? 'text-blue-700 dark:text-blue-300'
+                    : 'text-gray-700 dark:text-gray-300'
+                }`}>
+                  {isDragOverCanvas ? 'Drop your design files here' : 'Start by uploading designs'}
+                </h3>
+                <p className={`text-sm ${
+                  isDragOverCanvas 
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : 'text-gray-500 dark:text-gray-400'
+                }`}>
+                  {isDragOverCanvas 
+                    ? 'Release to upload PNG, JPG, or SVG files'
+                    : 'Drag & drop files here or use the Upload Designs button'
+                  }
+                </p>
+              </div>
+            </div>
+          )}
           
           {/* Rulers */}
           <div className="absolute -top-6 left-0 right-0 flex justify-between text-xs text-muted-foreground px-2">
