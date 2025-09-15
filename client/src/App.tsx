@@ -10,12 +10,13 @@ import { Package, Briefcase } from "lucide-react";
 import NotFound from "@/pages/not-found";
 import DTFNesting from "@/pages/dtf-nesting";
 import JobQueue from "@/pages/job-queue";
+import LandingPage from "@/pages/landing";
 
 function Navigation() {
   const [location] = useLocation();
   
   const navItems = [
-    { path: "/", label: "DTF Nesting", icon: Package },
+    { path: "/app", label: "DTF Nesting", icon: Package },
     { path: "/jobs", label: "Job Queue", icon: Briefcase },
   ];
   
@@ -54,7 +55,8 @@ function Router() {
       <Navigation />
       <div className="p-4 pt-0">
         <Switch>
-          <Route path="/" component={DTFNesting} />
+          <Route path="/" component={LandingPage} />
+          <Route path="/app" component={DTFNesting} />
           <Route path="/jobs" component={JobQueue} />
           <Route component={NotFound} />
         </Switch>
