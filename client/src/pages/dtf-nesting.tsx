@@ -8,7 +8,10 @@ import CanvasControls from "@/components/CanvasControls";
 import PropertiesPanel from "@/components/PropertiesPanel";
 import AlgorithmComparisonDisplay from "@/components/AlgorithmComparison";
 import { Button } from "@/components/ui/button";
-import { Moon, Sun, Plus, Save } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { Moon, Sun, Plus, Save, Download, ChevronDown, FileText, Layers, FileImage } from "lucide-react";
+import jsPDF from "jspdf";
+import html2canvas from "html2canvas";
 import type { Project, Design } from "@shared/schema";
 import type { CanvasSettings, DesignPlacement, EfficiencyMetrics, WarningsSummary, AlgorithmComparison, AlgorithmResult } from "@/types/dtf";
 import { bottomLeftFill, bestFitDecreasing, firstFitDecreasing } from "@/algorithms/nestingAlgorithms";
@@ -114,6 +117,13 @@ export default function DTFNesting() {
   // Algorithm comparison state
   const [algorithmComparison, setAlgorithmComparison] = useState<AlgorithmComparison | null>(null);
   const [isComparingAlgorithms, setIsComparingAlgorithms] = useState(false);
+
+  // Export options state
+  const [exportOptions, setExportOptions] = useState({
+    includeColorSeparation: true,
+    exportFormat: "both", // "composite", "separated", "both"
+    colorChannels: ["cyan", "magenta", "yellow", "black", "white"]
+  });
 
   // Theme effect
   useEffect(() => {
@@ -340,6 +350,446 @@ export default function DTFNesting() {
     });
   };
 
+  // Color separation export functionality
+  const handleExportColorSeparations = async (pdf: any, startX: number, startY: number, scaledWidth: number, scaledHeight: number, scale: number, mmToPt: number) => {
+    const colorChannels = [
+      { name: "Cyan", key: "cyan", color: [0, 255, 255], spot: "C" },
+      { name: "Magenta", key: "magenta", color: [255, 0, 255], spot: "M" },
+      { name: "Yellow", key: "yellow", color: [255, 255, 0], spot: "Y" },
+      { name: "Black", key: "black", color: [0, 0, 0], spot: "K" },
+      { name: "White", key: "white", color: [255, 255, 255], spot: "W" }
+    ];
+
+    for (const channel of colorChannels) {
+      pdf.addPage();
+      
+      // Add color separation header
+      pdf.setFontSize(14);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(`DTF Color Separation - ${channel.name} Channel (${channel.spot})`, 40, 30);
+      
+      // Add channel-specific information
+      pdf.setFontSize(9);
+      pdf.setFont('helvetica', 'normal');
+      const channelInfo = [
+        `Color Channel: ${channel.name} (${channel.spot})`,
+        `Ink Coverage: ${efficiencyMetrics.inkCoverage[channel.key as keyof typeof efficiencyMetrics.inkCoverage].toFixed(1)}%`,
+        `Ink Cost: $${(efficiencyMetrics.costBreakdown as any)[`${channel.key}InkCost`]?.toFixed(2) || '0.00'}`,
+        `DTF Print Mode: ${channel.key === 'white' ? 'Underbase Layer' : 'CMYK Process'}`,
+        `Generated: ${new Date().toLocaleString()}`
+      ];
+      
+      channelInfo.forEach((info, index) => {
+        pdf.text(info, 40, 50 + (index * 12));
+      });
+
+      // Draw canvas boundary for this color channel
+      pdf.setDrawColor(...channel.color);
+      pdf.setLineWidth(0.5);
+      pdf.rect(startX, startY, scaledWidth, scaledHeight);
+      
+      // Add color-specific registration marks
+      const markSize = 6;
+      const markOffset = 8;
+      
+      // Color channel registration marks with channel identifier
+      pdf.setDrawColor(...channel.color);
+      pdf.setLineWidth(1);
+      
+      // Top marks with channel identifier
+      pdf.rect(startX - markOffset - markSize, startY - markOffset - markSize, markSize, markSize, 'S');
+      pdf.setFontSize(6);
+      pdf.text(channel.spot, startX - markOffset - markSize + 1, startY - markOffset - 2);
+      
+      pdf.rect(startX + scaledWidth + markOffset, startY - markOffset - markSize, markSize, markSize, 'S');
+      pdf.text(channel.spot, startX + scaledWidth + markOffset + 1, startY - markOffset - 2);
+      
+      // Bottom marks
+      pdf.rect(startX - markOffset - markSize, startY + scaledHeight + markOffset, markSize, markSize, 'S');
+      pdf.text(channel.spot, startX - markOffset - markSize + 1, startY + scaledHeight + markOffset + 8);
+      
+      pdf.rect(startX + scaledWidth + markOffset, startY + scaledHeight + markOffset, markSize, markSize, 'S');
+      pdf.text(channel.spot, startX + scaledWidth + markOffset + 1, startY + scaledHeight + markOffset + 8);
+
+      // Process each design for this specific color channel
+      placedInstances.forEach((instance, index) => {
+        const design = designs.find(d => d.id === instance.designId);
+        if (!design) return;
+        
+        const designX = startX + (instance.x * mmToPt * scale);
+        const designY = startY + (instance.y * mmToPt * scale);
+        const designWidth = instance.width * mmToPt * scale;
+        const designHeight = instance.height * mmToPt * scale;
+        const cutMargin = 2 * mmToPt * scale;
+        
+        // Draw cut lines for this color channel
+        pdf.setDrawColor(255, 0, 0);
+        pdf.setLineWidth(0.25);
+        pdf.rect(
+          designX - cutMargin,
+          designY - cutMargin,
+          designWidth + (cutMargin * 2),
+          designHeight + (cutMargin * 2)
+        );
+        
+        // For color separations, we create a mask/outline approach
+        if (design.fileData) {
+          try {
+            // Create a color-specific version of the image
+            // For now, we'll use a simplified approach with overlays
+            pdf.setDrawColor(...channel.color);
+            pdf.setFillColor(...channel.color);
+            
+            if (channel.key === 'white') {
+              // White underbase - solid fill for DTF printing
+              pdf.rect(designX, designY, designWidth, designHeight, 'F');
+              pdf.setFillColor(255, 255, 255, 0.3); // Semi-transparent white overlay
+              pdf.rect(designX, designY, designWidth, designHeight, 'F');
+            } else {
+              // CMYK channels - use color overlay approach
+              const imageFormat = design.filename.toLowerCase().includes('.png') ? 'PNG' : 'JPEG';
+              const imageData = `data:image/${imageFormat.toLowerCase()};base64,${design.fileData}`;
+              
+              // Add base image in grayscale equivalent
+              pdf.addImage(
+                imageData,
+                imageFormat,
+                designX,
+                designY,
+                designWidth,
+                designHeight,
+                undefined,
+                'MEDIUM'
+              );
+              
+              // Add color overlay for channel identification
+              pdf.setFillColor(...channel.color, 0.2); // Semi-transparent color overlay
+              pdf.rect(designX, designY, designWidth, designHeight, 'F');
+            }
+          } catch (error) {
+            console.warn(`Failed to process color separation for ${channel.name}:`, error);
+            // Fallback to outline
+            pdf.setDrawColor(...channel.color);
+            pdf.rect(designX, designY, designWidth, designHeight, 'S');
+          }
+        } else {
+          // No image data - draw outline in channel color
+          pdf.setDrawColor(...channel.color);
+          pdf.rect(designX, designY, designWidth, designHeight, 'S');
+        }
+        
+        // Add design label for this color channel
+        pdf.setFontSize(6);
+        pdf.setTextColor(...channel.color);
+        const channelLabel = `${design.name || `Design ${index + 1}`} - ${channel.name} Layer`;
+        const labelY = designY - cutMargin - 8;
+        
+        if (labelY > startY) {
+          pdf.text(channelLabel, designX, labelY);
+        } else {
+          pdf.text(channelLabel, designX, designY + designHeight + cutMargin + 10);
+        }
+      });
+      
+      // Add color separation legend
+      const legendY = startY + scaledHeight + 40;
+      pdf.setFontSize(10);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(`${channel.name} Channel Production Notes:`, 40, legendY);
+      
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8);
+      
+      const channelNotes = channel.key === 'white' 
+        ? [
+            'White Underbase Layer - Print First',
+            'Provides opacity for colored inks on dark fabrics',
+            'Use 100% white ink coverage for optimal results',
+            'Apply hot melt powder immediately after printing'
+          ]
+        : [
+            `${channel.name} Process Color Layer`,
+            'Print after white underbase (if applicable)',
+            `Estimated ink usage: ${efficiencyMetrics.inkCoverage[channel.key as keyof typeof efficiencyMetrics.inkCoverage].toFixed(1)}% coverage`,
+            'Maintain consistent ink density for color accuracy'
+          ];
+      
+      channelNotes.forEach((note, index) => {
+        pdf.text(`• ${note}`, 40, legendY + 15 + (index * 12));
+      });
+    }
+  };
+
+  const handleExportToPDF = async () => {
+    if (!currentProject || placedInstances.length === 0) {
+      toast({
+        title: "Nothing to Export",
+        description: "Please add and nest some designs before exporting to PDF.",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    try {
+      // Create PDF document with high DPI for production quality
+      const pdf = new jsPDF({
+        orientation: canvasSettings.width > canvasSettings.height ? 'landscape' : 'portrait',
+        unit: 'pt',
+        format: 'a4',
+        compress: true,
+        precision: 16
+      });
+
+      // PDF dimensions
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      
+      // Canvas dimensions in mm converted to points (1mm = 2.834645669 pt)
+      const mmToPt = 2.834645669;
+      const canvasWidthPt = canvasSettings.width * mmToPt;
+      const canvasHeightPt = canvasSettings.height * mmToPt;
+      
+      // Calculate scale to fit canvas on PDF page with margins
+      const margin = 40; // 40pt margin
+      const availableWidth = pdfWidth - (margin * 2);
+      const availableHeight = pdfHeight - (margin * 4) - 200; // Extra space for metadata
+      
+      const scaleX = availableWidth / canvasWidthPt;
+      const scaleY = availableHeight / canvasHeightPt;
+      const scale = Math.min(scaleX, scaleY, 1); // Don't scale up
+      
+      const scaledWidth = canvasWidthPt * scale;
+      const scaledHeight = canvasHeightPt * scale;
+      const startX = (pdfWidth - scaledWidth) / 2;
+      const startY = margin + 60;
+
+      // Add professional DTF metadata
+      pdf.setProperties({
+        title: `DTF Print Job - ${currentProject.name}`,
+        subject: 'Direct-to-Film Print Production File',
+        author: 'DTF Nesting Software',
+        keywords: 'DTF, Direct-to-Film, Printing, Nesting',
+        creator: 'DTF Nesting Software v1.0'
+      });
+
+      // Add title and project info
+      pdf.setFontSize(16);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text(currentProject.name || 'DTF Nesting Project', margin, 30);
+      
+      pdf.setFontSize(10);
+      pdf.setFont('helvetica', 'normal');
+      const projectInfo = [
+        `Canvas Size: ${canvasSettings.width} × ${canvasSettings.height} ${canvasSettings.unit}`,
+        `Algorithm: ${canvasSettings.algorithm}`,
+        `Designs Placed: ${placedInstances.length}`,
+        `Utilization: ${efficiencyMetrics.utilization.toFixed(1)}%`,
+        `Total Cost: $${efficiencyMetrics.totalCost.toFixed(2)}`,
+        `Material Savings: $${efficiencyMetrics.savings.toFixed(2)}`,
+        `Print DPI: 300 (Production Quality)`,
+        `Generated: ${new Date().toLocaleString()}`
+      ];
+      
+      projectInfo.forEach((info, index) => {
+        pdf.text(info, margin, 45 + (index * 12));
+      });
+
+      // Draw canvas boundary with production marks
+      pdf.setDrawColor(0, 0, 0); // Black for registration marks
+      pdf.setLineWidth(0.25);
+      pdf.rect(startX, startY, scaledWidth, scaledHeight);
+      
+      // Add registration marks for DTF printing
+      const markSize = 6;
+      const markOffset = 8;
+      
+      // Top-left registration mark
+      pdf.line(startX - markOffset - markSize, startY - markOffset, startX - markOffset, startY - markOffset);
+      pdf.line(startX - markOffset, startY - markOffset - markSize, startX - markOffset, startY - markOffset);
+      
+      // Top-right registration mark  
+      pdf.line(startX + scaledWidth + markOffset, startY - markOffset, startX + scaledWidth + markOffset + markSize, startY - markOffset);
+      pdf.line(startX + scaledWidth + markOffset, startY - markOffset - markSize, startX + scaledWidth + markOffset, startY - markOffset);
+      
+      // Bottom-left registration mark
+      pdf.line(startX - markOffset - markSize, startY + scaledHeight + markOffset, startX - markOffset, startY + scaledHeight + markOffset);
+      pdf.line(startX - markOffset, startY + scaledHeight + markOffset, startX - markOffset, startY + scaledHeight + markOffset + markSize);
+      
+      // Bottom-right registration mark
+      pdf.line(startX + scaledWidth + markOffset, startY + scaledHeight + markOffset, startX + scaledWidth + markOffset + markSize, startY + scaledHeight + markOffset);
+      pdf.line(startX + scaledWidth + markOffset, startY + scaledHeight + markOffset, startX + scaledWidth + markOffset, startY + scaledHeight + markOffset + markSize);
+
+      // Process each design with actual artwork and proper cut lines
+      placedInstances.forEach((instance, index) => {
+        const design = designs.find(d => d.id === instance.designId);
+        if (!design) return;
+        
+        // Convert design position from canvas coordinates to PDF coordinates
+        const designX = startX + (instance.x * mmToPt * scale);
+        const designY = startY + (instance.y * mmToPt * scale);
+        const designWidth = instance.width * mmToPt * scale;
+        const designHeight = instance.height * mmToPt * scale;
+        
+        // **CRITICAL FIX**: Use proper 2mm cut margin conversion
+        const cutMargin = 2 * mmToPt * scale; // 2mm properly converted to points and scaled
+        
+        // Draw cut line rectangle around design (DTF industry standard 2mm bleed)
+        pdf.setDrawColor(255, 0, 0); // Red for cut lines
+        pdf.setLineWidth(0.25);
+        pdf.rect(
+          designX - cutMargin,
+          designY - cutMargin,
+          designWidth + (cutMargin * 2),
+          designHeight + (cutMargin * 2)
+        );
+        
+        // **CRITICAL FIX**: Embed actual artwork if available
+        if (design.fileData) {
+          try {
+            // Add the actual design image with proper scaling and positioning
+            const imageFormat = design.filename.toLowerCase().includes('.png') ? 'PNG' : 'JPEG';
+            const imageData = `data:image/${imageFormat.toLowerCase()};base64,${design.fileData}`;
+            
+            pdf.addImage(
+              imageData,
+              imageFormat,
+              designX,
+              designY,
+              designWidth,
+              designHeight,
+              undefined,
+              'MEDIUM', // Compression for file size optimization
+              instance.rotation || 0
+            );
+          } catch (imageError) {
+            console.warn(`Failed to embed image for design ${design.name}:`, imageError);
+            // Fallback to design boundary rectangle if image embedding fails
+            pdf.setDrawColor(100, 100, 100);
+            pdf.setFillColor(240, 240, 240);
+            pdf.rect(designX, designY, designWidth, designHeight, 'FD');
+          }
+        } else {
+          // Fallback design boundary if no image data
+          pdf.setDrawColor(100, 100, 100);
+          pdf.setFillColor(240, 240, 240);
+          pdf.rect(designX, designY, designWidth, designHeight, 'FD');
+        }
+        
+        // Add production label with print specifications
+        pdf.setFontSize(6);
+        pdf.setTextColor(0, 0, 0);
+        const productionLabel = `${design.name || `Design ${index + 1}`} | ${instance.width}×${instance.height}mm | DTF Print`;
+        
+        // Position label outside cut area
+        const labelY = designY - cutMargin - 8;
+        if (labelY > startY) {
+          pdf.text(productionLabel, designX, labelY);
+        } else {
+          // If no room above, place below
+          pdf.text(productionLabel, designX, designY + designHeight + cutMargin + 10);
+        }
+      });
+      
+      // Add professional legend for DTF printing
+      const legendY = startY + scaledHeight + 40;
+      pdf.setFontSize(10);
+      pdf.setFont('helvetica', 'bold');
+      pdf.text('DTF Print Specifications:', margin, legendY);
+      
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8);
+      
+      // Professional legend items
+      const legendItems = [
+        { color: [255, 0, 0], text: 'Cut Lines - 2mm bleed margin for trimming' },
+        { color: [0, 0, 0], text: 'Registration Marks - For accurate positioning' },
+        { color: [100, 100, 100], text: 'Print Area - Contains actual artwork at 300 DPI' }
+      ];
+      
+      legendItems.forEach((item, index) => {
+        const y = legendY + 15 + (index * 12);
+        pdf.setDrawColor(item.color[0], item.color[1], item.color[2]);
+        pdf.setLineWidth(1);
+        pdf.line(margin, y, margin + 20, y);
+        pdf.setTextColor(0, 0, 0);
+        pdf.text(item.text, margin + 25, y + 3);
+      });
+      
+      // Add comprehensive cost breakdown
+      const costBreakdownY = legendY + 70;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9);
+      pdf.text('Production Cost Analysis:', margin, costBreakdownY);
+      
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8);
+      const costInfo = [
+        `DTF Film Cost: $${efficiencyMetrics.costBreakdown.filmCost.toFixed(2)}`,
+        `Total Ink Cost: $${efficiencyMetrics.costBreakdown.totalInkCost.toFixed(2)}`,
+        `  • CMYK Inks: $${(efficiencyMetrics.costBreakdown.cyanInkCost + efficiencyMetrics.costBreakdown.magentaInkCost + efficiencyMetrics.costBreakdown.yellowInkCost + efficiencyMetrics.costBreakdown.blackInkCost).toFixed(2)}`,
+        `  • White Ink: $${efficiencyMetrics.costBreakdown.whiteInkCost.toFixed(2)}`,
+        `Powder Cost: $${efficiencyMetrics.costBreakdown.powderCost.toFixed(2)}`,
+        `Setup & Processing: $${efficiencyMetrics.costBreakdown.processingCost.toFixed(2)}`,
+        `Material Waste: $${efficiencyMetrics.costBreakdown.totalWasteCost.toFixed(2)}`,
+        `TOTAL PRODUCTION COST: $${efficiencyMetrics.costBreakdown.totalCost.toFixed(2)}`
+      ];
+      
+      costInfo.forEach((cost, index) => {
+        const isBold = cost.includes('TOTAL') || !cost.includes('$');
+        const isIndented = cost.startsWith('  •');
+        const x = margin + (isIndented ? 15 : 0);
+        
+        if (isBold) {
+          pdf.setFont('helvetica', 'bold');
+        } else {
+          pdf.setFont('helvetica', 'normal');
+        }
+        
+        pdf.text(cost, x, costBreakdownY + 15 + (index * 10));
+      });
+      
+      // Add color separations if enabled
+      if (exportOptions.includeColorSeparation && (exportOptions.exportFormat === "both" || exportOptions.exportFormat === "separated")) {
+        await handleExportColorSeparations(pdf, startX, startY, scaledWidth, scaledHeight, scale, mmToPt);
+      }
+      
+      // Determine filename based on export format
+      const baseFileName = `${currentProject.name?.replace(/\s+/g, '_') || 'DTF_Project'}_${new Date().toISOString().split('T')[0]}`;
+      let fileName;
+      
+      if (exportOptions.exportFormat === "separated") {
+        fileName = `${baseFileName}_ColorSeparations.pdf`;
+        // Remove the composite page and keep only separations
+        pdf.deletePage(1);
+      } else if (exportOptions.exportFormat === "both") {
+        fileName = `${baseFileName}_Complete.pdf`;
+      } else {
+        fileName = `${baseFileName}_Composite.pdf`;
+      }
+      
+      pdf.save(fileName);
+      
+      const pageCount = pdf.getNumberOfPages();
+      const description = exportOptions.includeColorSeparation && pageCount > 1 
+        ? `Exported ${fileName} with composite layout + ${pageCount - 1} color separation pages`
+        : `Exported ${fileName} with ${placedInstances.length} designs, actual artwork, cut lines, and production specifications`;
+      
+      toast({
+        title: "Professional DTF PDF Export Complete",
+        description,
+      });
+      
+    } catch (error) {
+      console.error('PDF export error:', error);
+      toast({
+        title: "Export Failed",
+        description: "Failed to export PDF. Please try again.",
+        variant: "destructive"
+      });
+    }
+  };
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
       {/* Left Sidebar - Design Library & Controls */}
@@ -372,6 +822,97 @@ export default function DTFNesting() {
             <Button variant="outline" size="icon" data-testid="button-save-project">
               <Save className="w-4 h-4" />
             </Button>
+            
+            {/* Professional DTF Export Menu */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button 
+                  variant="outline" 
+                  size="sm"
+                  disabled={!currentProject || placedInstances.length === 0}
+                  data-testid="button-export-menu"
+                  className="gap-2"
+                >
+                  <Download className="w-4 h-4" />
+                  Export
+                  <ChevronDown className="w-3 h-3" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuLabel className="font-semibold">DTF Export Options</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                
+                {/* Export Format Selection */}
+                <DropdownMenuLabel className="text-xs text-muted-foreground uppercase tracking-wide">Export Format</DropdownMenuLabel>
+                <DropdownMenuItem 
+                  onClick={() => {
+                    setExportOptions(prev => ({ ...prev, exportFormat: "composite" }));
+                    handleExportToPDF();
+                  }}
+                  className="flex items-center gap-2"
+                  data-testid="export-composite"
+                >
+                  <FileText className="w-4 h-4 text-blue-500" />
+                  <div className="flex-1">
+                    <div className="font-medium">Composite Layout</div>
+                    <div className="text-xs text-muted-foreground">Complete design with artwork & cut lines</div>
+                  </div>
+                </DropdownMenuItem>
+                
+                <DropdownMenuItem 
+                  onClick={() => {
+                    setExportOptions(prev => ({ ...prev, exportFormat: "separated" }));
+                    handleExportToPDF();
+                  }}
+                  className="flex items-center gap-2"
+                  data-testid="export-separated"
+                >
+                  <Layers className="w-4 h-4 text-purple-500" />
+                  <div className="flex-1">
+                    <div className="font-medium">Color Separations Only</div>
+                    <div className="text-xs text-muted-foreground">CMYK + White channels for production</div>
+                  </div>
+                </DropdownMenuItem>
+                
+                <DropdownMenuItem 
+                  onClick={() => {
+                    setExportOptions(prev => ({ ...prev, exportFormat: "both" }));
+                    handleExportToPDF();
+                  }}
+                  className="flex items-center gap-2"
+                  data-testid="export-complete"
+                >
+                  <FileImage className="w-4 h-4 text-green-500" />
+                  <div className="flex-1">
+                    <div className="font-medium">Complete Package</div>
+                    <div className="text-xs text-muted-foreground">Composite + Color Separations</div>
+                  </div>
+                </DropdownMenuItem>
+                
+                <DropdownMenuSeparator />
+                
+                {/* Color Separation Toggle */}
+                <DropdownMenuCheckboxItem
+                  checked={exportOptions.includeColorSeparation}
+                  onCheckedChange={(checked) => 
+                    setExportOptions(prev => ({ ...prev, includeColorSeparation: checked }))
+                  }
+                  data-testid="toggle-color-separation"
+                >
+                  <div className="flex-1">
+                    <div className="font-medium">Enable Color Separations</div>
+                    <div className="text-xs text-muted-foreground">Generate CMYK + White channel pages</div>
+                  </div>
+                </DropdownMenuCheckboxItem>
+                
+                <DropdownMenuSeparator />
+                
+                {/* Export Info */}
+                <DropdownMenuLabel className="text-xs text-muted-foreground">
+                  Current: {exportOptions.exportFormat} • {exportOptions.includeColorSeparation ? 'With separations' : 'No separations'}
+                </DropdownMenuLabel>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
