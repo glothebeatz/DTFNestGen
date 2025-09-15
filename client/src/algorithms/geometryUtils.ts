@@ -1,5 +1,5 @@
 import type { Design } from "@shared/schema";
-import type { CanvasSettings, EfficiencyMetrics, DesignPlacement, DesignViolation, WarningsSummary } from "@/types/dtf";
+import type { CanvasSettings, EfficiencyMetrics, DesignPlacement, DesignViolation, WarningsSummary, DTFOptimizationOptions } from "@/types/dtf";
 
 /**
  * Convert millimeters to pixels based on zoom level
@@ -158,12 +158,38 @@ export function calculateEfficiency(designs: Design[], settings: CanvasSettings)
   
   const savings = Math.max(0, manualMaterialCost - (filmCost + powderCost));
 
+  // Calculate quantity analysis
+  const totalCopies = designs.reduce((sum, design) => sum + design.copies, 0);
+  const designsWithMultipleCopies = designs.filter(design => design.copies > 1).length;
+  const averageCopiesPerDesign = designs.length > 0 ? totalCopies / designs.length : 0;
+  
+  // Create quantity distribution map
+  const quantityDistribution: { [quantity: number]: number } = {};
+  designs.forEach(design => {
+    quantityDistribution[design.copies] = (quantityDistribution[design.copies] || 0) + 1;
+  });
+  
+  // Get top quantity designs (sorted by copies, top 5)
+  const topQuantityDesigns = designs
+    .map(design => ({ designId: design.id, copies: design.copies, designName: design.name }))
+    .sort((a, b) => b.copies - a.copies)
+    .slice(0, 5);
+
+  const quantityAnalysis = {
+    designsWithMultipleCopies,
+    averageCopiesPerDesign,
+    totalUniqueDesigns: designs.length,
+    totalCopies,
+    quantityDistribution,
+    topQuantityDesigns,
+  };
+
   return {
     utilization,
     usedArea: totalDesignArea,
     wasteArea,
     designCount: designs.length,
-    totalCopies: designs.reduce((sum, design) => sum + design.copies, 0),
+    totalCopies,
     
     // Legacy fields (mapped to new structure)
     materialCost: costBreakdown.materialCost, // Film + powder only (corrected mapping)
@@ -174,6 +200,7 @@ export function calculateEfficiency(designs: Design[], settings: CanvasSettings)
     // New detailed breakdown
     costBreakdown,
     inkCoverage,
+    quantityAnalysis,
   };
 }
 
@@ -192,16 +219,43 @@ export function rectanglesOverlap(
 
 /**
  * Check if a rectangle is within canvas bounds
+ * In roll mode, only enforces width constraint (unlimited height)
  */
 export function isWithinCanvas(
   rect: { x: number, y: number, width: number, height: number },
   canvasWidth: number,
-  canvasHeight: number
+  canvasHeight: number,
+  dtfOptions?: DTFOptimizationOptions
 ): boolean {
-  return rect.x >= 0 && 
-         rect.y >= 0 && 
-         rect.x + rect.width <= canvasWidth && 
-         rect.y + rect.height <= canvasHeight;
+  // Basic position checks (always required)
+  if (rect.x < 0 || rect.y < 0) {
+    return false;
+  }
+  
+  // In roll mode, use rollWidth and skip height constraint
+  if (dtfOptions?.rollMode === "roll") {
+    const rollWidth = dtfOptions.rollWidth || canvasWidth;
+    
+    // Check width constraint using rollWidth
+    if (rect.x + rect.width > rollWidth) {
+      return false;
+    }
+    
+    // Check optional maxLinearMeters constraint
+    if (dtfOptions.maxLinearMeters) {
+      const maxHeightMm = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+      if (rect.y + rect.height > maxHeightMm) {
+        return false;
+      }
+    }
+    
+    // In roll mode, y can extend unlimited (or up to maxLinearMeters)
+    return true;
+  } else {
+    // Sheet mode: enforce both width and height constraints
+    return rect.x + rect.width <= canvasWidth && 
+           rect.y + rect.height <= canvasHeight;
+  }
 }
 
 /**
@@ -220,19 +274,44 @@ export function getRotatedDimensions(
 
 /**
  * Find the best position to place a design without overlapping
+ * In roll mode, allows unlimited Y expansion up to reasonable limits
  */
 export function findBestPosition(
   design: Design,
   existingDesigns: Design[],
   canvasWidth: number,
   canvasHeight: number,
-  spacing: number = 2
+  spacing: number = 2,
+  dtfOptions?: DTFOptimizationOptions
 ): { x: number, y: number } | null {
   
   const step = 1; // Check positions every 1mm
   
-  for (let y = 0; y <= canvasHeight - design.height; y += step) {
-    for (let x = 0; x <= canvasWidth - design.width; x += step) {
+  // Determine search limits based on mode
+  let maxY: number;
+  let maxX: number;
+  
+  if (dtfOptions?.rollMode === "roll") {
+    // Roll mode: use rollWidth for X constraint, unlimited Y (or maxLinearMeters)
+    maxX = (dtfOptions.rollWidth || canvasWidth) - design.width;
+    
+    if (dtfOptions.maxLinearMeters) {
+      maxY = (dtfOptions.maxLinearMeters * 1000) - design.height; // Convert meters to mm
+    } else {
+      maxY = 10000 - design.height; // Default reasonable limit: 10 meters
+    }
+  } else {
+    // Sheet mode: use canvas dimensions
+    maxX = canvasWidth - design.width;
+    maxY = canvasHeight - design.height;
+  }
+  
+  // Ensure we don't search beyond reasonable bounds
+  maxX = Math.max(0, maxX);
+  maxY = Math.max(0, maxY);
+  
+  for (let y = 0; y <= maxY; y += step) {
+    for (let x = 0; x <= maxX; x += step) {
       const rect = {
         x,
         y,
@@ -321,14 +400,16 @@ export function violatesSpacing(
 
 /**
  * Check if a design/placement violates canvas boundaries
+ * In roll mode, allows unlimited height expansion
  */
 export function violatesBoundary(
   item: Design | DesignPlacement,
   canvasWidth: number,
-  canvasHeight: number
+  canvasHeight: number,
+  dtfOptions?: DTFOptimizationOptions
 ): boolean {
   const rect = getEffectiveRect(item);
-  return !isWithinCanvas(rect, canvasWidth, canvasHeight);
+  return !isWithinCanvas(rect, canvasWidth, canvasHeight, dtfOptions);
 }
 
 /**

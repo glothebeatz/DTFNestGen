@@ -20,17 +20,18 @@ export function bottomLeftFill(
   canvasHeight: number, 
   spacing: number = 2,
   allowedRotations: number[] = [0, 90],
-  quantitySettings?: QuantitySettings
+  quantitySettings?: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
   // Check if we should use special distribution strategies
   if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
     switch (quantitySettings.distributionStrategy) {
       case "clustered":
-        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
       case "distributed":
-        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
       case "mixed":
-        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
     }
   }
 
@@ -54,7 +55,8 @@ export function bottomLeftFill(
         canvasWidth,
         canvasHeight,
         spacing,
-        allowedRotations
+        allowedRotations,
+        dtfOptions
       );
 
       if (bestPosition) {
@@ -91,7 +93,8 @@ function findBottomLeftPosition(
   canvasWidth: number,
   canvasHeight: number,
   spacing: number,
-  allowedRotations: number[] = [0, 90]
+  allowedRotations: number[] = [0, 90],
+  dtfOptions?: DTFOptimizationOptions
 ): { x: number, y: number, width: number, height: number, rotation: number } | null {
   
   const rotations = allowedRotations.map(rotation => {
@@ -110,14 +113,34 @@ function findBottomLeftPosition(
   let leftmostX = canvasWidth;
 
   rotations.forEach(({ width, height, rotation }) => {
-    if (width > canvasWidth || height > canvasHeight) return;
+    // Roll-aware dimension checking
+    let maxWidth: number;
+    let maxHeight: number;
+    
+    if (dtfOptions?.rollMode === "roll") {
+      // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+      maxWidth = dtfOptions.rollWidth || canvasWidth;
+      
+      if (dtfOptions.maxLinearMeters) {
+        maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+      } else {
+        maxHeight = 10000; // Default reasonable limit: 10 meters
+      }
+    } else {
+      // Sheet mode: use canvas dimensions
+      maxWidth = canvasWidth;
+      maxHeight = canvasHeight;
+    }
+    
+    if (width > maxWidth || height > maxHeight) return;
 
     const candidatePositions = generateCandidatePositions(
       width, 
       height, 
       placedRectangles, 
       canvasWidth, 
-      canvasHeight
+      canvasHeight,
+      dtfOptions
     );
 
     candidatePositions.forEach(position => {
@@ -141,15 +164,36 @@ function findBottomLeftPosition(
 /**
  * Generate smart candidate positions based on placed rectangles' edges
  * This replaces brute force O(W×H) search with efficient edge-based positioning
+ * In roll mode, allows unlimited height expansion
  */
 function generateCandidatePositions(
   width: number,
   height: number,
   placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
   canvasWidth: number,
-  canvasHeight: number
+  canvasHeight: number,
+  dtfOptions?: DTFOptimizationOptions
 ): Array<{ x: number, y: number }> {
   const candidates: Array<{ x: number, y: number }> = [];
+  
+  // Determine bounds based on mode
+  let maxWidth: number;
+  let maxHeight: number;
+  
+  if (dtfOptions?.rollMode === "roll") {
+    // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+    maxWidth = dtfOptions.rollWidth || canvasWidth;
+    
+    if (dtfOptions.maxLinearMeters) {
+      maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+    } else {
+      maxHeight = 10000; // Default reasonable limit: 10 meters
+    }
+  } else {
+    // Sheet mode: use canvas dimensions
+    maxWidth = canvasWidth;
+    maxHeight = canvasHeight;
+  }
   
   // Always try origin as a candidate
   candidates.push({ x: 0, y: 0 });
@@ -158,20 +202,20 @@ function generateCandidatePositions(
   placedRectangles.forEach(rect => {
     // Right edge positions (x = rect.x + rect.width)
     const rightX = rect.x + rect.width;
-    if (rightX + width <= canvasWidth) {
+    if (rightX + width <= maxWidth) {
       candidates.push({ x: rightX, y: rect.y });  // Same Y as existing rect
       candidates.push({ x: rightX, y: 0 });       // Top of canvas
       
       // Bottom edge of existing rect
       const bottomY = rect.y + rect.height;
-      if (bottomY + height <= canvasHeight) {
+      if (bottomY + height <= maxHeight) {
         candidates.push({ x: rightX, y: bottomY });
       }
     }
     
     // Bottom edge positions (y = rect.y + rect.height) 
     const bottomY = rect.y + rect.height;
-    if (bottomY + height <= canvasHeight) {
+    if (bottomY + height <= maxHeight) {
       candidates.push({ x: rect.x, y: bottomY }); // Same X as existing rect
       candidates.push({ x: 0, y: bottomY });      // Left edge of canvas
     }
@@ -181,8 +225,8 @@ function generateCandidatePositions(
   const uniqueCandidates = candidates.filter((candidate, index, array) => {
     // Check bounds
     if (candidate.x < 0 || candidate.y < 0 || 
-        candidate.x + width > canvasWidth || 
-        candidate.y + height > canvasHeight) {
+        candidate.x + width > maxWidth || 
+        candidate.y + height > maxHeight) {
       return false;
     }
     
@@ -218,18 +262,19 @@ export function bestFitDecreasing(
   canvasHeight: number,
   spacing: number = 2,
   allowedRotations: number[] = [0, 90],
-  quantitySettings?: QuantitySettings
+  quantitySettings?: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
   // Check if we should use special distribution strategies
   if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
     // For non-sequential strategies, use the appropriate distribution function
     switch (quantitySettings.distributionStrategy) {
       case "clustered":
-        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
       case "distributed":
-        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
       case "mixed":
-        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
     }
   }
 
@@ -253,7 +298,8 @@ export function bestFitDecreasing(
         canvasWidth,
         canvasHeight,
         spacing,
-        allowedRotations
+        allowedRotations,
+        dtfOptions
       );
 
       if (bestPosition) {
@@ -290,7 +336,8 @@ function findBestFitPosition(
   canvasWidth: number,
   canvasHeight: number,
   spacing: number,
-  allowedRotations: number[] = [0, 90]
+  allowedRotations: number[] = [0, 90],
+  dtfOptions?: DTFOptimizationOptions
 ): { x: number, y: number, width: number, height: number, rotation: number } | null {
   
   const rotations = allowedRotations.map(rotation => {
@@ -306,14 +353,34 @@ function findBestFitPosition(
   let smallestWasteArea = Infinity;
 
   rotations.forEach(({ width, height, rotation }) => {
-    if (width > canvasWidth || height > canvasHeight) return;
+    // Roll-aware dimension checking
+    let maxWidth: number;
+    let maxHeight: number;
+    
+    if (dtfOptions?.rollMode === "roll") {
+      // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+      maxWidth = dtfOptions.rollWidth || canvasWidth;
+      
+      if (dtfOptions.maxLinearMeters) {
+        maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+      } else {
+        maxHeight = 10000; // Default reasonable limit: 10 meters
+      }
+    } else {
+      // Sheet mode: use canvas dimensions
+      maxWidth = canvasWidth;
+      maxHeight = canvasHeight;
+    }
+    
+    if (width > maxWidth || height > maxHeight) return;
 
     const candidatePositions = generateCandidatePositions(
       width, 
       height, 
       placedRectangles, 
       canvasWidth, 
-      canvasHeight
+      canvasHeight,
+      dtfOptions
     );
 
     candidatePositions.forEach(position => {
@@ -403,18 +470,19 @@ export function firstFitDecreasing(
   canvasHeight: number,
   spacing: number = 2,
   allowedRotations: number[] = [0, 90],
-  quantitySettings?: QuantitySettings
+  quantitySettings?: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
   // Check if we should use special distribution strategies
   if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
     // For non-sequential strategies, use the appropriate distribution function
     switch (quantitySettings.distributionStrategy) {
       case "clustered":
-        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
       case "distributed":
-        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
       case "mixed":
-        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings);
+        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
     }
   }
 
@@ -438,7 +506,8 @@ export function firstFitDecreasing(
         canvasWidth,
         canvasHeight,
         spacing,
-        allowedRotations
+        allowedRotations,
+        dtfOptions
       );
 
       if (firstPosition) {
@@ -476,7 +545,8 @@ function findFirstFitPosition(
   canvasWidth: number,
   canvasHeight: number,
   spacing: number,
-  allowedRotations: number[] = [0, 90]
+  allowedRotations: number[] = [0, 90],
+  dtfOptions?: DTFOptimizationOptions
 ): { x: number, y: number, width: number, height: number, rotation: number } | null {
   
   const rotations = allowedRotations.map(rotation => {
@@ -490,14 +560,34 @@ function findFirstFitPosition(
 
   // Try rotations in order and return the first fit found (early termination)
   for (const { width, height, rotation } of rotations) {
-    if (width > canvasWidth || height > canvasHeight) continue;
+    // Roll-aware dimension checking
+    let maxWidth: number;
+    let maxHeight: number;
+    
+    if (dtfOptions?.rollMode === "roll") {
+      // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+      maxWidth = dtfOptions.rollWidth || canvasWidth;
+      
+      if (dtfOptions.maxLinearMeters) {
+        maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+      } else {
+        maxHeight = 10000; // Default reasonable limit: 10 meters
+      }
+    } else {
+      // Sheet mode: use canvas dimensions
+      maxWidth = canvasWidth;
+      maxHeight = canvasHeight;
+    }
+    
+    if (width > maxWidth || height > maxHeight) continue;
 
     const candidatePositions = generateCandidatePositions(
       width, 
       height, 
       placedRectangles, 
       canvasWidth, 
-      canvasHeight
+      canvasHeight,
+      dtfOptions
     );
 
     // Sort candidates for First Fit: top-left first for consistent, fast placement
@@ -869,7 +959,8 @@ function clusterDistribution(
   canvasHeight: number,
   spacing: number,
   allowedRotations: number[],
-  quantitySettings: QuantitySettings
+  quantitySettings: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
   const placements: DesignPlacement[] = [];
   const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
@@ -888,7 +979,8 @@ function clusterDistribution(
         canvasHeight,
         spacing,
         allowedRotations,
-        quantitySettings
+        quantitySettings,
+        dtfOptions
       );
       
       placements.push(...cluster);
@@ -919,7 +1011,8 @@ function distributedPlacement(
   canvasHeight: number,
   spacing: number,
   allowedRotations: number[],
-  quantitySettings: QuantitySettings
+  quantitySettings: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
   const placements: DesignPlacement[] = [];
   const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
@@ -950,7 +1043,8 @@ function distributedPlacement(
         canvasWidth,
         canvasHeight,
         spacing,
-        allowedRotations
+        allowedRotations,
+        dtfOptions
       );
       
       if (position) {
@@ -988,7 +1082,8 @@ function mixedDistribution(
   canvasHeight: number,
   spacing: number,
   allowedRotations: number[],
-  quantitySettings: QuantitySettings
+  quantitySettings: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
   const placements: DesignPlacement[] = [];
   
@@ -1003,7 +1098,8 @@ function mixedDistribution(
     canvasHeight,
     spacing,
     allowedRotations,
-    quantitySettings
+    quantitySettings,
+    dtfOptions
   );
   
   // Use distributed approach for low-quantity designs
@@ -1013,7 +1109,8 @@ function mixedDistribution(
     canvasHeight,
     spacing,
     allowedRotations,
-    quantitySettings
+    quantitySettings,
+    dtfOptions
   );
   
   return [...clusteredPlacements, ...distributedPlacements];
@@ -1030,7 +1127,8 @@ function createCluster(
   canvasHeight: number,
   spacing: number,
   allowedRotations: number[],
-  quantitySettings: QuantitySettings
+  quantitySettings: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
   const cluster: DesignPlacement[] = [];
   const clusterRectangles = [...placedRectangles];
@@ -1046,7 +1144,8 @@ function createCluster(
     canvasWidth,
     canvasHeight,
     spacing,
-    allowedRotations
+    allowedRotations,
+    dtfOptions
   );
   
   if (!firstPosition) return cluster;
@@ -1098,7 +1197,8 @@ function findNearestPosition(
   canvasWidth: number,
   canvasHeight: number,
   spacing: number,
-  allowedRotations: number[]
+  allowedRotations: number[],
+  dtfOptions?: DTFOptimizationOptions
 ): { x: number, y: number, width: number, height: number, rotation: number } | null {
   const rotations = allowedRotations.map(rotation => {
     const isRotated = rotation === 90 || rotation === 270;
@@ -1113,14 +1213,34 @@ function findNearestPosition(
   let minDistance = Infinity;
 
   rotations.forEach(({ width, height, rotation }) => {
-    if (width > canvasWidth || height > canvasHeight) return;
+    // Roll-aware dimension checking
+    let maxWidth: number;
+    let maxHeight: number;
+    
+    if (dtfOptions?.rollMode === "roll") {
+      // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+      maxWidth = dtfOptions.rollWidth || canvasWidth;
+      
+      if (dtfOptions.maxLinearMeters) {
+        maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+      } else {
+        maxHeight = 10000; // Default reasonable limit: 10 meters
+      }
+    } else {
+      // Sheet mode: use canvas dimensions
+      maxWidth = canvasWidth;
+      maxHeight = canvasHeight;
+    }
+    
+    if (width > maxWidth || height > maxHeight) return;
 
     const candidatePositions = generateCandidatePositions(
       width,
       height,
       placedRectangles,
       canvasWidth,
-      canvasHeight
+      canvasHeight,
+      dtfOptions
     );
 
     candidatePositions.forEach(position => {
