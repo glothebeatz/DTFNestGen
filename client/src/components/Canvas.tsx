@@ -19,6 +19,8 @@ import {
   violatesSpacing,
   designsOverlap
 } from "@/algorithms/geometryUtils";
+import jsPDF from 'jspdf';
+import html2canvas from 'html2canvas';
 
 interface CanvasProps {
   settings: CanvasSettings;
@@ -62,6 +64,75 @@ export default function Canvas({
   const [selectedDesignIds, setSelectedDesignIds] = useState<Set<string>>(new Set());
   const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(true);
+  const [imageCache, setImageCache] = useState<Map<string, HTMLImageElement>>(new Map());
+
+  // Load and cache design images
+  const loadDesignImage = useCallback((design: Design): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      // Check if image is already cached
+      if (imageCache.has(design.id)) {
+        const cachedImage = imageCache.get(design.id)!;
+        resolve(cachedImage);
+        return;
+      }
+
+      // Load new image
+      const img = new Image();
+      img.onload = () => {
+        setImageCache(prev => new Map(prev).set(design.id, img));
+        resolve(img);
+      };
+      img.onerror = () => {
+        console.warn(`Failed to load image for design ${design.name}`);
+        reject(new Error(`Failed to load image for design ${design.name}`));
+      };
+      
+      // Set the image source from base64 data or fallback
+      if (design.fileData && design.fileData.startsWith('data:image/')) {
+        img.src = design.fileData;
+      } else if (design.fileData) {
+        img.src = `data:image/png;base64,${design.fileData}`;
+      } else {
+        // Fallback: create a simple colored rectangle as data URL
+        const fallbackCanvas = document.createElement('canvas');
+        fallbackCanvas.width = 100;
+        fallbackCanvas.height = 100;
+        const ctx = fallbackCanvas.getContext('2d')!;
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(0, 0, 100, 100);
+        ctx.fillStyle = 'white';
+        ctx.font = '12px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(design.name, 50, 50);
+        img.src = fallbackCanvas.toDataURL();
+      }
+    });
+  }, [imageCache]);
+
+  // Preload all design images
+  useEffect(() => {
+    const preloadImages = async () => {
+      for (const design of designs) {
+        try {
+          await loadDesignImage(design);
+        } catch (error) {
+          console.warn(`Failed to preload image for design ${design.name}:`, error);
+        }
+      }
+      // Trigger canvas redraw after loading images
+      if (canvasRef.current) {
+        const ctx = canvasRef.current.getContext('2d');
+        if (ctx) {
+          // Simple redraw trigger
+          ctx.clearRect(0, 0, canvasRef.current.width, canvasRef.current.height);
+        }
+      }
+    };
+
+    if (designs.length > 0) {
+      preloadImages();
+    }
+  }, [designs, loadDesignImage]);
 
   // Helper function for grid snapping
   const snapToGridPosition = (value: number, gridSize: number = 5) => {
@@ -112,7 +183,7 @@ export default function Canvas({
   const canvasPixelWidth = mmToPixels(settings.width, settings.zoom);
   const canvasPixelHeight = mmToPixels(settings.height, settings.zoom);
 
-  // Detect violations and generate warnings
+  // Detect violations and generate warnings - moved before drawCanvas that uses it
   const warningsSummary = useMemo(() => {
     let violations;
     if (placedInstances.length > 0) {
@@ -133,6 +204,81 @@ export default function Canvas({
     }
     return generateWarningsSummary(violations);
   }, [designs, placedInstances, settings.width, settings.height, settings.spacing]);
+
+  // Main canvas drawing function - placed after warningsSummary that it references
+  const drawCanvas = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Set canvas size
+    canvas.width = canvasPixelWidth;
+    canvas.height = canvasPixelHeight;
+
+    // Clear canvas
+    ctx.fillStyle = '#1f1f1f'; // Dark background
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw grid - HMR-safe call
+    if (typeof drawGrid === 'function') {
+      drawGrid(ctx, canvas.width, canvas.height);
+    }
+
+    // Draw designs or placed instances - HMR-safe calls
+    if (placedInstances.length > 0) {
+      // Render placed instances when auto-nesting has been performed
+      placedInstances.forEach(instance => {
+        const design = designs.find(d => d.id === instance.designId);
+        if (design && typeof drawPlacedInstance === 'function') {
+          drawPlacedInstance(ctx, design, instance);
+        }
+      });
+    } else {
+      // Render original designs in their default positions
+      designs.forEach(design => {
+        if (typeof drawDesign === 'function') {
+          drawDesign(ctx, design);
+        }
+      });
+    }
+
+    // Draw warning overlays - HMR-safe call
+    if (typeof drawWarnings === 'function') {
+      drawWarnings(ctx);
+    }
+
+    // Highlight all selected designs (primary selection + multi-select)
+    const allSelectedIds = new Set();
+    if (selectedDesignId) allSelectedIds.add(selectedDesignId);
+    Array.from(selectedDesignIds).forEach(id => allSelectedIds.add(id));
+    
+    Array.from(allSelectedIds).forEach(designId => {
+      if (placedInstances.length > 0) {
+        // Highlight placed instances - HMR-safe call
+        const selectedInstances = placedInstances.filter(i => i.designId === designId);
+        selectedInstances.forEach(instance => {
+          const design = designs.find(d => d.id === instance.designId);
+          if (design && typeof highlightPlacedInstance === 'function') {
+            highlightPlacedInstance(ctx, design, instance);
+          }
+        });
+      } else {
+        // Highlight original design - HMR-safe call
+        const selectedDesign = designs.find(d => d.id === designId);
+        if (selectedDesign && typeof highlightDesign === 'function') {
+          highlightDesign(ctx, selectedDesign);
+        }
+      }
+    });
+    
+    // Draw group bounding box for multiple selections
+    if (typeof drawGroupBoundingBox === 'function') {
+      drawGroupBoundingBox(ctx);
+    }
+  }, [canvasPixelWidth, canvasPixelHeight, designs, placedInstances, selectedDesignId, selectedDesignIds, isMultiSelectMode, settings.zoom, warningsSummary]);
+
 
   // Update parent with warnings
   useEffect(() => {
@@ -307,7 +453,6 @@ export default function Canvas({
     }
 
     // For 90° or 270° rotations, we need to adjust the drawing position
-    // since the effective width/height swap
     let drawX = x;
     let drawY = y;
     let drawWidth = width;
@@ -321,21 +466,35 @@ export default function Canvas({
       drawY = centerY - drawHeight / 2;
     }
 
-    // Design background - check if design is selected (either as primary or in multi-select)
-    const isSelected = isDesignSelected(design.id);
-    ctx.fillStyle = isSelected ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
-    ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+    // Try to draw the actual image if available
+    const cachedImage = imageCache.get(design.id);
+    if (cachedImage) {
+      // Draw the actual design image
+      ctx.drawImage(cachedImage, drawX, drawY, drawWidth, drawHeight);
+      
+      // Add selection overlay if selected
+      const isSelected = isDesignSelected(design.id);
+      if (isSelected) {
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.3)';
+        ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+      }
+    } else {
+      // Fallback to colored rectangle while image loads
+      const isSelected = isDesignSelected(design.id);
+      ctx.fillStyle = isSelected ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
+      ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+      
+      // Design name
+      ctx.fillStyle = 'white';
+      ctx.font = '12px Inter';
+      ctx.textAlign = 'center';
+      ctx.fillText(design.name, centerX, centerY + 4);
+    }
 
-    // Border
-    ctx.strokeStyle = '#3b82f6';
+    // Border for all designs
+    ctx.strokeStyle = isDesignSelected(design.id) ? '#f59e0b' : '#3b82f6';
     ctx.lineWidth = 2;
     ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
-
-    // Design name
-    ctx.fillStyle = 'white';
-    ctx.font = '12px Inter';
-    ctx.textAlign = 'center';
-    ctx.fillText(design.name, centerX, centerY + 4);
 
     // Copies indicator (always draw at top-right, accounting for rotation)
     if (design.copies > 1) {
@@ -444,21 +603,35 @@ export default function Canvas({
       drawY = centerY - drawHeight / 2;
     }
 
-    // Design background - check if design is selected (either as primary or in multi-select)
-    const isSelected = isDesignSelected(design.id);
-    ctx.fillStyle = isSelected ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
-    ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+    // Try to draw the actual image if available
+    const cachedImage = imageCache.get(design.id);
+    if (cachedImage) {
+      // Draw the actual design image
+      ctx.drawImage(cachedImage, drawX, drawY, drawWidth, drawHeight);
+      
+      // Add selection overlay if selected
+      const isSelected = isDesignSelected(design.id);
+      if (isSelected) {
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.3)';
+        ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+      }
+    } else {
+      // Fallback to colored rectangle while image loads
+      const isSelected = isDesignSelected(design.id);
+      ctx.fillStyle = isSelected ? '#3b82f6' : 'rgba(59, 130, 246, 0.8)';
+      ctx.fillRect(drawX, drawY, drawWidth, drawHeight);
+      
+      // Design name
+      ctx.fillStyle = 'white';
+      ctx.font = '12px Inter';
+      ctx.textAlign = 'center';
+      ctx.fillText(design.name, centerX, centerY + 4);
+    }
 
-    // Border
-    ctx.strokeStyle = '#3b82f6';
+    // Border for all instances
+    ctx.strokeStyle = isDesignSelected(design.id) ? '#f59e0b' : '#3b82f6';
     ctx.lineWidth = 2;
     ctx.strokeRect(drawX, drawY, drawWidth, drawHeight);
-
-    // Design name
-    ctx.fillStyle = 'white';
-    ctx.font = '12px Inter';
-    ctx.textAlign = 'center';
-    ctx.fillText(design.name, centerX, centerY + 4);
 
     // Instance indicator (show instance number)
     const instanceIndex = placedInstances.filter(p => p.designId === design.id).indexOf(instance) + 1;
@@ -637,78 +810,6 @@ export default function Canvas({
     ctx.restore();
   }
 
-  const drawCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Set canvas size
-    canvas.width = canvasPixelWidth;
-    canvas.height = canvasPixelHeight;
-
-    // Clear canvas
-    ctx.fillStyle = '#1f1f1f'; // Dark background
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Draw grid - HMR-safe call
-    if (typeof drawGrid === 'function') {
-      drawGrid(ctx, canvas.width, canvas.height);
-    }
-
-    // Draw designs or placed instances - HMR-safe calls
-    if (placedInstances.length > 0) {
-      // Render placed instances when auto-nesting has been performed
-      placedInstances.forEach(instance => {
-        const design = designs.find(d => d.id === instance.designId);
-        if (design && typeof drawPlacedInstance === 'function') {
-          drawPlacedInstance(ctx, design, instance);
-        }
-      });
-    } else {
-      // Render original designs in their default positions
-      designs.forEach(design => {
-        if (typeof drawDesign === 'function') {
-          drawDesign(ctx, design);
-        }
-      });
-    }
-
-    // Draw warning overlays - HMR-safe call
-    if (typeof drawWarnings === 'function') {
-      drawWarnings(ctx);
-    }
-
-    // Highlight all selected designs (primary selection + multi-select)
-    const allSelectedIds = new Set();
-    if (selectedDesignId) allSelectedIds.add(selectedDesignId);
-    Array.from(selectedDesignIds).forEach(id => allSelectedIds.add(id));
-    
-    Array.from(allSelectedIds).forEach(designId => {
-      if (placedInstances.length > 0) {
-        // Highlight placed instances - HMR-safe call
-        const selectedInstances = placedInstances.filter(i => i.designId === designId);
-        selectedInstances.forEach(instance => {
-          const design = designs.find(d => d.id === instance.designId);
-          if (design && typeof highlightPlacedInstance === 'function') {
-            highlightPlacedInstance(ctx, design, instance);
-          }
-        });
-      } else {
-        // Highlight original design - HMR-safe call
-        const selectedDesign = designs.find(d => d.id === designId);
-        if (selectedDesign && typeof highlightDesign === 'function') {
-          highlightDesign(ctx, selectedDesign);
-        }
-      }
-    });
-    
-    // Draw group bounding box for multiple selections
-    if (typeof drawGroupBoundingBox === 'function') {
-      drawGroupBoundingBox(ctx);
-    }
-  }, [canvasPixelWidth, canvasPixelHeight, designs, placedInstances, selectedDesignId, settings.zoom, warningsSummary]);
 
   const getDesignAtPoint = (x: number, y: number): Design | null => {
     const mmX = pixelsToMm(x, settings.zoom);
@@ -883,9 +984,46 @@ export default function Canvas({
     });
   };
 
-  const handleExportPDF = () => {
-    // TODO: Implement PDF export with jsPDF
-    console.log('Exporting to PDF...');
+  const handleExportPDF = async () => {
+    if (!canvasRef.current) return;
+
+    try {
+      // Capture the canvas content
+      const canvas = canvasRef.current;
+      const canvasData = canvas.toDataURL('image/png', 1.0);
+      
+      // Calculate PDF dimensions (convert mm to points for jsPDF)
+      const mmToPt = 2.834645669; // conversion factor
+      const pdfWidth = settings.width * mmToPt;
+      const pdfHeight = settings.height * mmToPt;
+      
+      // Create PDF with custom dimensions
+      const pdf = new jsPDF({
+        orientation: pdfWidth > pdfHeight ? 'landscape' : 'portrait',
+        unit: 'pt',
+        format: [pdfWidth, pdfHeight]
+      });
+      
+      // Add the canvas image to the PDF
+      pdf.addImage(canvasData, 'PNG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
+      
+      // Add metadata
+      const currentDate = new Date().toISOString().split('T')[0];
+      const filename = `DTF_Layout_${currentDate}_${settings.width}x${settings.height}mm.pdf`;
+      
+      // Add title and info
+      pdf.setFontSize(10);
+      pdf.setTextColor(100, 100, 100);
+      const titleY = pdfHeight - 10;
+      pdf.text(`Generated: ${new Date().toLocaleString()}`, 10, titleY);
+      pdf.text(`Canvas: ${settings.width}×${settings.height}mm`, pdfWidth - 150, titleY);
+      
+      // Download the PDF
+      pdf.save(filename);
+      
+    } catch (error) {
+      console.error('Error exporting PDF:', error);
+    }
   };
 
   const handleZoomIn = () => {
@@ -1088,10 +1226,10 @@ export default function Canvas({
     }
   };
 
-  // Redraw canvas when settings or designs change
+  // Redraw canvas when settings, designs, or images change
   useEffect(() => {
     drawCanvas();
-  }, [drawCanvas]);
+  }, [drawCanvas, imageCache]);
 
   return (
     <>
