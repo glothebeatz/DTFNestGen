@@ -85,7 +85,8 @@ export function bottomLeftFill(
 
 /**
  * Find the bottom-left position for a design, trying all rotations
- * Bottom-left means highest y value (bottom) then leftmost x value
+ * When DTF options provided, uses comprehensive placement scoring
+ * Otherwise uses bottom-left heuristic (highest y value, then leftmost x value)
  */
 function findBottomLeftPosition(
   design: Design,
@@ -109,54 +110,119 @@ function findBottomLeftPosition(
   });
 
   let bestPosition: { x: number, y: number, width: number, height: number, rotation: number } | null = null;
-  let lowestY = -1;  // Start with invalid Y, looking for highest valid Y (bottom)
-  let leftmostX = canvasWidth;
-
-  rotations.forEach(({ width, height, rotation }) => {
-    // Roll-aware dimension checking
-    let maxWidth: number;
-    let maxHeight: number;
+  
+  // Use DTF scoring if options provided, otherwise use bottom-left heuristic
+  if (dtfOptions) {
+    let bestScore = Infinity;
     
-    if (dtfOptions?.rollMode === "roll") {
-      // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
-      maxWidth = dtfOptions.rollWidth || canvasWidth;
+    rotations.forEach(({ width, height, rotation }) => {
+      // Roll-aware dimension checking
+      let maxWidth: number;
+      let maxHeight: number;
       
-      if (dtfOptions.maxLinearMeters) {
-        maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
-      } else {
-        maxHeight = 10000; // Default reasonable limit: 10 meters
-      }
-    } else {
-      // Sheet mode: use canvas dimensions
-      maxWidth = canvasWidth;
-      maxHeight = canvasHeight;
-    }
-    
-    if (width > maxWidth || height > maxHeight) return;
-
-    const candidatePositions = generateCandidatePositions(
-      width, 
-      height, 
-      placedRectangles, 
-      canvasWidth, 
-      canvasHeight,
-      dtfOptions
-    );
-
-    candidatePositions.forEach(position => {
-      if (!hasCollision(
-        { x: position.x, y: position.y, width: width + spacing, height: height + spacing },
-        placedRectangles
-      )) {
-        // For bottom-left: prefer highest y (bottom), then leftmost x
-        if (position.y > lowestY || (position.y === lowestY && position.x < leftmostX)) {
-          bestPosition = { ...position, width, height, rotation };
-          lowestY = position.y;
-          leftmostX = position.x;
+      if (dtfOptions?.rollMode === "roll") {
+        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+        maxWidth = dtfOptions.rollWidth || canvasWidth;
+        
+        if (dtfOptions.maxLinearMeters) {
+          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+        } else {
+          maxHeight = 10000; // Default reasonable limit: 10 meters
         }
+      } else {
+        // Sheet mode: use canvas dimensions
+        maxWidth = canvasWidth;
+        maxHeight = canvasHeight;
       }
+      
+      if (width > maxWidth || height > maxHeight) return;
+
+      const candidatePositions = generateCandidatePositions(
+        width, 
+        height, 
+        placedRectangles, 
+        canvasWidth, 
+        canvasHeight,
+        dtfOptions
+      );
+
+      candidatePositions.forEach(position => {
+        if (!hasCollision(
+          { x: position.x, y: position.y, width: width + spacing, height: height + spacing },
+          placedRectangles
+        )) {
+          // Use DTF placement scoring for optimal positioning
+          const score = calculatePlacementScore(
+            design,
+            position.x,
+            position.y,
+            width,
+            height,
+            rotation,
+            placedRectangles,
+            canvasWidth,
+            canvasHeight,
+            dtfOptions
+          );
+          
+          if (score < bestScore) {
+            bestPosition = { ...position, width, height, rotation };
+            bestScore = score;
+          }
+        }
+      });
     });
-  });
+  } else {
+    // Fallback to original bottom-left heuristic when no DTF options
+    let lowestY = -1;  // Start with invalid Y, looking for highest valid Y (bottom)
+    let leftmostX = canvasWidth;
+
+    rotations.forEach(({ width, height, rotation }) => {
+      // Roll-aware dimension checking
+      let maxWidth: number;
+      let maxHeight: number;
+      
+      if (dtfOptions?.rollMode === "roll") {
+        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+        maxWidth = dtfOptions.rollWidth || canvasWidth;
+        
+        if (dtfOptions.maxLinearMeters) {
+          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+        } else {
+          maxHeight = 10000; // Default reasonable limit: 10 meters
+        }
+      } else {
+        // Sheet mode: use canvas dimensions
+        maxWidth = canvasWidth;
+        maxHeight = canvasHeight;
+      }
+      
+      if (width > maxWidth || height > maxHeight) return;
+
+      const candidatePositions = generateCandidatePositions(
+        width, 
+        height, 
+        placedRectangles, 
+        canvasWidth, 
+        canvasHeight,
+        dtfOptions
+      );
+
+      candidatePositions.forEach(position => {
+        if (!hasCollision(
+          { x: position.x, y: position.y, width: width + spacing, height: height + spacing },
+          placedRectangles
+        )) {
+          // For bottom-left: prefer highest y (bottom), then leftmost x
+          if (position.y > lowestY || (position.y === lowestY && position.x < leftmostX)) {
+            bestPosition = { ...position, width, height, rotation };
+            lowestY = position.y;
+            leftmostX = position.x;
+          }
+        }
+      });
+    });
+  }
 
   return bestPosition;
 }
@@ -328,7 +394,8 @@ export function bestFitDecreasing(
 
 /**
  * Find the best fit position for a design, trying all rotations
- * Best fit minimizes wasted space by calculating actual bounding box area increase
+ * When DTF options provided, uses comprehensive placement scoring for all DTF factors
+ * Otherwise minimizes wasted space by calculating bounding box area increase
  */
 function findBestFitPosition(
   design: Design,
@@ -350,55 +417,119 @@ function findBestFitPosition(
   });
 
   let bestPosition: { x: number, y: number, width: number, height: number, rotation: number } | null = null;
-  let smallestWasteArea = Infinity;
+  
+  // Use DTF scoring if options provided, otherwise use bounding box waste
+  if (dtfOptions) {
+    let bestScore = Infinity;
 
-  rotations.forEach(({ width, height, rotation }) => {
-    // Roll-aware dimension checking
-    let maxWidth: number;
-    let maxHeight: number;
-    
-    if (dtfOptions?.rollMode === "roll") {
-      // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
-      maxWidth = dtfOptions.rollWidth || canvasWidth;
+    rotations.forEach(({ width, height, rotation }) => {
+      // Roll-aware dimension checking
+      let maxWidth: number;
+      let maxHeight: number;
       
-      if (dtfOptions.maxLinearMeters) {
-        maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
-      } else {
-        maxHeight = 10000; // Default reasonable limit: 10 meters
-      }
-    } else {
-      // Sheet mode: use canvas dimensions
-      maxWidth = canvasWidth;
-      maxHeight = canvasHeight;
-    }
-    
-    if (width > maxWidth || height > maxHeight) return;
-
-    const candidatePositions = generateCandidatePositions(
-      width, 
-      height, 
-      placedRectangles, 
-      canvasWidth, 
-      canvasHeight,
-      dtfOptions
-    );
-
-    candidatePositions.forEach(position => {
-      const rect = { x: position.x, y: position.y, width: width + spacing, height: height + spacing };
-      
-      if (!hasCollision(rect, placedRectangles)) {
-        // Calculate actual waste: bounding box area increase
-        const wasteArea = calculateBoundingBoxWaste(
-          position.x, position.y, width, height, placedRectangles, canvasWidth, canvasHeight
-        );
+      if (dtfOptions?.rollMode === "roll") {
+        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+        maxWidth = dtfOptions.rollWidth || canvasWidth;
         
-        if (wasteArea < smallestWasteArea) {
-          bestPosition = { x: position.x, y: position.y, width, height, rotation };
-          smallestWasteArea = wasteArea;
+        if (dtfOptions.maxLinearMeters) {
+          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+        } else {
+          maxHeight = 10000; // Default reasonable limit: 10 meters
         }
+      } else {
+        // Sheet mode: use canvas dimensions
+        maxWidth = canvasWidth;
+        maxHeight = canvasHeight;
       }
+      
+      if (width > maxWidth || height > maxHeight) return;
+
+      const candidatePositions = generateCandidatePositions(
+        width, 
+        height, 
+        placedRectangles, 
+        canvasWidth, 
+        canvasHeight,
+        dtfOptions
+      );
+
+      candidatePositions.forEach(position => {
+        const rect = { x: position.x, y: position.y, width: width + spacing, height: height + spacing };
+        
+        if (!hasCollision(rect, placedRectangles)) {
+          // Use DTF placement scoring for comprehensive optimization
+          const score = calculatePlacementScore(
+            design,
+            position.x,
+            position.y,
+            width,
+            height,
+            rotation,
+            placedRectangles,
+            canvasWidth,
+            canvasHeight,
+            dtfOptions
+          );
+          
+          if (score < bestScore) {
+            bestPosition = { x: position.x, y: position.y, width, height, rotation };
+            bestScore = score;
+          }
+        }
+      });
     });
-  });
+  } else {
+    // Fallback to original bounding box waste minimization when no DTF options
+    let smallestWasteArea = Infinity;
+
+    rotations.forEach(({ width, height, rotation }) => {
+      // Roll-aware dimension checking
+      let maxWidth: number;
+      let maxHeight: number;
+      
+      if (dtfOptions?.rollMode === "roll") {
+        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+        maxWidth = dtfOptions.rollWidth || canvasWidth;
+        
+        if (dtfOptions.maxLinearMeters) {
+          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+        } else {
+          maxHeight = 10000; // Default reasonable limit: 10 meters
+        }
+      } else {
+        // Sheet mode: use canvas dimensions
+        maxWidth = canvasWidth;
+        maxHeight = canvasHeight;
+      }
+      
+      if (width > maxWidth || height > maxHeight) return;
+
+      const candidatePositions = generateCandidatePositions(
+        width, 
+        height, 
+        placedRectangles, 
+        canvasWidth, 
+        canvasHeight,
+        dtfOptions
+      );
+
+      candidatePositions.forEach(position => {
+        const rect = { x: position.x, y: position.y, width: width + spacing, height: height + spacing };
+        
+        if (!hasCollision(rect, placedRectangles)) {
+          // Calculate actual waste: bounding box area increase
+          const wasteArea = calculateBoundingBoxWaste(
+            position.x, position.y, width, height, placedRectangles, canvasWidth, canvasHeight
+          );
+          
+          if (wasteArea < smallestWasteArea) {
+            bestPosition = { x: position.x, y: position.y, width, height, rotation };
+            smallestWasteArea = wasteArea;
+          }
+        }
+      });
+    });
+  }
 
   return bestPosition;
 }
@@ -536,8 +667,8 @@ export function firstFitDecreasing(
 
 /**
  * Find the first fit position for a design, trying all rotations
- * First fit uses the first available space found (optimized for speed)
- * Uses smart candidate positions with early termination for maximum performance
+ * When DTF options provided, evaluates all candidates using placement scoring and returns best
+ * Otherwise uses first available space found (optimized for speed with early termination)
  */
 function findFirstFitPosition(
   design: Design,
@@ -558,50 +689,116 @@ function findFirstFitPosition(
     };
   });
 
-  // Try rotations in order and return the first fit found (early termination)
-  for (const { width, height, rotation } of rotations) {
-    // Roll-aware dimension checking
-    let maxWidth: number;
-    let maxHeight: number;
+  // Use DTF scoring if options provided, otherwise use first-fit with early termination
+  if (dtfOptions) {
+    let bestPosition: { x: number, y: number, width: number, height: number, rotation: number } | null = null;
+    let bestScore = Infinity;
     
-    if (dtfOptions?.rollMode === "roll") {
-      // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
-      maxWidth = dtfOptions.rollWidth || canvasWidth;
+    rotations.forEach(({ width, height, rotation }) => {
+      // Roll-aware dimension checking
+      let maxWidth: number;
+      let maxHeight: number;
       
-      if (dtfOptions.maxLinearMeters) {
-        maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+      if (dtfOptions?.rollMode === "roll") {
+        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+        maxWidth = dtfOptions.rollWidth || canvasWidth;
+        
+        if (dtfOptions.maxLinearMeters) {
+          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+        } else {
+          maxHeight = 10000; // Default reasonable limit: 10 meters
+        }
       } else {
-        maxHeight = 10000; // Default reasonable limit: 10 meters
+        // Sheet mode: use canvas dimensions
+        maxWidth = canvasWidth;
+        maxHeight = canvasHeight;
       }
-    } else {
-      // Sheet mode: use canvas dimensions
-      maxWidth = canvasWidth;
-      maxHeight = canvasHeight;
-    }
-    
-    if (width > maxWidth || height > maxHeight) continue;
-
-    const candidatePositions = generateCandidatePositions(
-      width, 
-      height, 
-      placedRectangles, 
-      canvasWidth, 
-      canvasHeight,
-      dtfOptions
-    );
-
-    // Sort candidates for First Fit: top-left first for consistent, fast placement
-    candidatePositions.sort((a, b) => {
-      if (a.y !== b.y) return a.y - b.y; // Top first (smaller y)
-      return a.x - b.x; // Then left first (smaller x)
-    });
-
-    // Early termination: return first valid position found
-    for (const position of candidatePositions) {
-      const rect = { x: position.x, y: position.y, width: width + spacing, height: height + spacing };
       
-      if (!hasCollision(rect, placedRectangles)) {
-        return { x: position.x, y: position.y, width, height, rotation };
+      if (width > maxWidth || height > maxHeight) return;
+
+      const candidatePositions = generateCandidatePositions(
+        width, 
+        height, 
+        placedRectangles, 
+        canvasWidth, 
+        canvasHeight,
+        dtfOptions
+      );
+
+      candidatePositions.forEach(position => {
+        const rect = { x: position.x, y: position.y, width: width + spacing, height: height + spacing };
+        
+        if (!hasCollision(rect, placedRectangles)) {
+          // Use DTF placement scoring for optimal positioning
+          const score = calculatePlacementScore(
+            design,
+            position.x,
+            position.y,
+            width,
+            height,
+            rotation,
+            placedRectangles,
+            canvasWidth,
+            canvasHeight,
+            dtfOptions
+          );
+          
+          if (score < bestScore) {
+            bestPosition = { x: position.x, y: position.y, width, height, rotation };
+            bestScore = score;
+          }
+        }
+      });
+    });
+    
+    return bestPosition;
+  } else {
+    // Fallback to original first-fit with early termination when no DTF options
+    // Try rotations in order and return the first fit found (early termination)
+    for (const { width, height, rotation } of rotations) {
+      // Roll-aware dimension checking
+      let maxWidth: number;
+      let maxHeight: number;
+      
+      if (dtfOptions?.rollMode === "roll") {
+        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+        maxWidth = dtfOptions.rollWidth || canvasWidth;
+        
+        if (dtfOptions.maxLinearMeters) {
+          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
+        } else {
+          maxHeight = 10000; // Default reasonable limit: 10 meters
+        }
+      } else {
+        // Sheet mode: use canvas dimensions
+        maxWidth = canvasWidth;
+        maxHeight = canvasHeight;
+      }
+      
+      if (width > maxWidth || height > maxHeight) continue;
+
+      const candidatePositions = generateCandidatePositions(
+        width, 
+        height, 
+        placedRectangles, 
+        canvasWidth, 
+        canvasHeight,
+        dtfOptions
+      );
+
+      // Sort candidates for First Fit: top-left first for consistent, fast placement
+      candidatePositions.sort((a, b) => {
+        if (a.y !== b.y) return a.y - b.y; // Top first (smaller y)
+        return a.x - b.x; // Then left first (smaller x)
+      });
+
+      // Early termination: return first valid position found
+      for (const position of candidatePositions) {
+        const rect = { x: position.x, y: position.y, width: width + spacing, height: height + spacing };
+        
+        if (!hasCollision(rect, placedRectangles)) {
+          return { x: position.x, y: position.y, width, height, rotation };
+        }
       }
     }
   }
