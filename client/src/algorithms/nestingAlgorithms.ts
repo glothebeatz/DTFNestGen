@@ -9,19 +9,34 @@ export interface NestingResult {
   wasteArea: number;
 }
 
-/**
- * Bottom-Left Fill algorithm implementation
- * Places designs starting from bottom-left, finding the lowest-leftmost position for each design
- * In web coordinates where y=0 is top, "bottom" means higher y values (towards canvas bottom)
- */
-export function bottomLeftFill(
-  designs: Design[], 
-  canvasWidth: number, 
-  canvasHeight: number, 
-  spacing: number = 2,
-  allowedRotations: number[] = [0, 90],
-  quantitySettings?: QuantitySettings,
+// Common algorithm configuration and helper functions
+interface AlgorithmConfig {
+  positionFinder: PositionFinderFunction;
+  useDTFScoring: boolean;
+}
+
+type PositionFinderFunction = (
+  design: Design,
+  placedRectangles: Array<{ x: number, y: number, width: number, height: number }>,
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number,
+  allowedRotations: number[],
   dtfOptions?: DTFOptimizationOptions
+) => { x: number, y: number, width: number, height: number, rotation: number } | null;
+
+/**
+ * Consolidated algorithm implementation - reduces duplication across all nesting algorithms
+ */
+function runNestingAlgorithm(
+  designs: Design[],
+  canvasWidth: number,
+  canvasHeight: number,
+  spacing: number,
+  allowedRotations: number[],
+  quantitySettings: QuantitySettings | undefined,
+  dtfOptions: DTFOptimizationOptions | undefined,
+  config: AlgorithmConfig
 ): DesignPlacement[] {
   // Check if we should use special distribution strategies
   if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
@@ -35,21 +50,16 @@ export function bottomLeftFill(
     }
   }
 
-  // Default sequential placement with bottom-left positioning
+  // Default sequential placement with specified positioning strategy
   const placements: DesignPlacement[] = [];
   const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
 
-  // Sort designs by area (largest first) for better packing
-  let sortedDesigns = [...designs];
-  if (quantitySettings?.prioritizeDesignsByQuantity) {
-    sortedDesigns = sortedDesigns.sort((a, b) => b.copies - a.copies);
-  } else {
-    sortedDesigns = sortedDesigns.sort((a, b) => (b.width * b.height) - (a.width * a.height));
-  }
+  // Consolidated design sorting logic
+  const sortedDesigns = sortDesignsForPacking(designs, quantitySettings);
 
   sortedDesigns.forEach(design => {
     for (let copyIndex = 0; copyIndex < design.copies; copyIndex++) {
-      const bestPosition = findBottomLeftPosition(
+      const bestPosition = config.positionFinder(
         design,
         placedRectangles,
         canvasWidth,
@@ -81,6 +91,70 @@ export function bottomLeftFill(
   });
 
   return placements;
+}
+
+/**
+ * Consolidated design sorting logic
+ */
+function sortDesignsForPacking(designs: Design[], quantitySettings?: QuantitySettings): Design[] {
+  const sortedDesigns = [...designs];
+  if (quantitySettings?.prioritizeDesignsByQuantity) {
+    return sortedDesigns.sort((a, b) => b.copies - a.copies);
+  } else {
+    return sortedDesigns.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+  }
+}
+
+/**
+ * Consolidated dimension checking logic for roll-mode vs sheet-mode
+ */
+function getDimensionLimits(
+  canvasWidth: number,
+  canvasHeight: number,
+  dtfOptions?: DTFOptimizationOptions
+): { maxWidth: number; maxHeight: number } {
+  if (dtfOptions?.rollMode === "roll") {
+    // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
+    const maxWidth = dtfOptions.rollWidth || canvasWidth;
+    
+    const maxHeight = dtfOptions.maxLinearMeters
+      ? dtfOptions.maxLinearMeters * 1000 // Convert meters to mm
+      : 10000; // Default reasonable limit: 10 meters
+    
+    return { maxWidth, maxHeight };
+  } else {
+    // Sheet mode: use canvas dimensions
+    return { maxWidth: canvasWidth, maxHeight: canvasHeight };
+  }
+}
+
+/**
+ * Bottom-Left Fill algorithm implementation
+ * Places designs starting from bottom-left, finding the lowest-leftmost position for each design
+ * In web coordinates where y=0 is top, "bottom" means higher y values (towards canvas bottom)
+ */
+export function bottomLeftFill(
+  designs: Design[], 
+  canvasWidth: number, 
+  canvasHeight: number, 
+  spacing: number = 2,
+  allowedRotations: number[] = [0, 90],
+  quantitySettings?: QuantitySettings,
+  dtfOptions?: DTFOptimizationOptions
+): DesignPlacement[] {
+  return runNestingAlgorithm(
+    designs,
+    canvasWidth,
+    canvasHeight,
+    spacing,
+    allowedRotations,
+    quantitySettings,
+    dtfOptions,
+    {
+      positionFinder: findBottomLeftPosition,
+      useDTFScoring: true
+    }
+  );
 }
 
 /**
@@ -116,24 +190,8 @@ function findBottomLeftPosition(
     let bestScore = Infinity;
     
     rotations.forEach(({ width, height, rotation }) => {
-      // Roll-aware dimension checking
-      let maxWidth: number;
-      let maxHeight: number;
-      
-      if (dtfOptions?.rollMode === "roll") {
-        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
-        maxWidth = dtfOptions.rollWidth || canvasWidth;
-        
-        if (dtfOptions.maxLinearMeters) {
-          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
-        } else {
-          maxHeight = 10000; // Default reasonable limit: 10 meters
-        }
-      } else {
-        // Sheet mode: use canvas dimensions
-        maxWidth = canvasWidth;
-        maxHeight = canvasHeight;
-      }
+      // Use consolidated dimension checking
+      const { maxWidth, maxHeight } = getDimensionLimits(canvasWidth, canvasHeight, dtfOptions);
       
       if (width > maxWidth || height > maxHeight) return;
 
@@ -312,65 +370,19 @@ export function bestFitDecreasing(
   quantitySettings?: QuantitySettings,
   dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
-  // Check if we should use special distribution strategies
-  if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
-    // For non-sequential strategies, use the appropriate distribution function
-    switch (quantitySettings.distributionStrategy) {
-      case "clustered":
-        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
-      case "distributed":
-        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
-      case "mixed":
-        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
+  return runNestingAlgorithm(
+    designs,
+    canvasWidth,
+    canvasHeight,
+    spacing,
+    allowedRotations,
+    quantitySettings,
+    dtfOptions,
+    {
+      positionFinder: findBestFitPosition,
+      useDTFScoring: true
     }
-  }
-
-  // Default sequential placement with best-fit positioning
-  const placements: DesignPlacement[] = [];
-  const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
-
-  // Sort designs by area (largest first) for better packing
-  let sortedDesigns = [...designs];
-  if (quantitySettings?.prioritizeDesignsByQuantity) {
-    sortedDesigns = sortedDesigns.sort((a, b) => b.copies - a.copies);
-  } else {
-    sortedDesigns = sortedDesigns.sort((a, b) => (b.width * b.height) - (a.width * a.height));
-  }
-
-  sortedDesigns.forEach(design => {
-    for (let copyIndex = 0; copyIndex < design.copies; copyIndex++) {
-      const bestPosition = findBestFitPosition(
-        design,
-        placedRectangles,
-        canvasWidth,
-        canvasHeight,
-        spacing,
-        allowedRotations,
-        dtfOptions
-      );
-
-      if (bestPosition) {
-        const placement: DesignPlacement = {
-          designId: design.id,
-          x: bestPosition.x,
-          y: bestPosition.y,
-          width: bestPosition.width,
-          height: bestPosition.height,
-          rotation: bestPosition.rotation
-        };
-
-        placements.push(placement);
-        placedRectangles.push({
-          x: bestPosition.x,
-          y: bestPosition.y,
-          width: bestPosition.width + spacing,
-          height: bestPosition.height + spacing
-        });
-      }
-    }
-  });
-
-  return placements;
+  );
 }
 
 /**
@@ -404,24 +416,8 @@ function findBestFitPosition(
     let bestScore = Infinity;
 
     rotations.forEach(({ width, height, rotation }) => {
-      // Roll-aware dimension checking
-      let maxWidth: number;
-      let maxHeight: number;
-      
-      if (dtfOptions?.rollMode === "roll") {
-        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
-        maxWidth = dtfOptions.rollWidth || canvasWidth;
-        
-        if (dtfOptions.maxLinearMeters) {
-          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
-        } else {
-          maxHeight = 10000; // Default reasonable limit: 10 meters
-        }
-      } else {
-        // Sheet mode: use canvas dimensions
-        maxWidth = canvasWidth;
-        maxHeight = canvasHeight;
-      }
+      // Use consolidated dimension checking
+      const { maxWidth, maxHeight } = getDimensionLimits(canvasWidth, canvasHeight, dtfOptions);
       
       if (width > maxWidth || height > maxHeight) return;
 
@@ -566,65 +562,19 @@ export function firstFitDecreasing(
   quantitySettings?: QuantitySettings,
   dtfOptions?: DTFOptimizationOptions
 ): DesignPlacement[] {
-  // Check if we should use special distribution strategies
-  if (quantitySettings?.distributionStrategy && quantitySettings.distributionStrategy !== "sequential") {
-    // For non-sequential strategies, use the appropriate distribution function
-    switch (quantitySettings.distributionStrategy) {
-      case "clustered":
-        return clusterDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
-      case "distributed":
-        return distributedPlacement(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
-      case "mixed":
-        return mixedDistribution(designs, canvasWidth, canvasHeight, spacing, allowedRotations, quantitySettings, dtfOptions);
+  return runNestingAlgorithm(
+    designs,
+    canvasWidth,
+    canvasHeight,
+    spacing,
+    allowedRotations,
+    quantitySettings,
+    dtfOptions,
+    {
+      positionFinder: findFirstFitPosition,
+      useDTFScoring: true
     }
-  }
-
-  // Default sequential placement with first-fit positioning
-  const placements: DesignPlacement[] = [];
-  const placedRectangles: Array<{ x: number, y: number, width: number, height: number }> = [];
-
-  // Sort designs by area (largest first) for better packing
-  let sortedDesigns = [...designs];
-  if (quantitySettings?.prioritizeDesignsByQuantity) {
-    sortedDesigns = sortedDesigns.sort((a, b) => b.copies - a.copies);
-  } else {
-    sortedDesigns = sortedDesigns.sort((a, b) => (b.width * b.height) - (a.width * a.height));
-  }
-
-  sortedDesigns.forEach(design => {
-    for (let copyIndex = 0; copyIndex < design.copies; copyIndex++) {
-      const firstPosition = findFirstFitPosition(
-        design,
-        placedRectangles,
-        canvasWidth,
-        canvasHeight,
-        spacing,
-        allowedRotations,
-        dtfOptions
-      );
-
-      if (firstPosition) {
-        const placement: DesignPlacement = {
-          designId: design.id,
-          x: firstPosition.x,
-          y: firstPosition.y,
-          width: firstPosition.width,
-          height: firstPosition.height,
-          rotation: firstPosition.rotation
-        };
-
-        placements.push(placement);
-        placedRectangles.push({
-          x: firstPosition.x,
-          y: firstPosition.y,
-          width: firstPosition.width + spacing,
-          height: firstPosition.height + spacing
-        });
-      }
-    }
-  });
-
-  return placements;
+  );
 }
 
 /**
@@ -657,24 +607,8 @@ function findFirstFitPosition(
     let bestScore = Infinity;
     
     rotations.forEach(({ width, height, rotation }) => {
-      // Roll-aware dimension checking
-      let maxWidth: number;
-      let maxHeight: number;
-      
-      if (dtfOptions?.rollMode === "roll") {
-        // Roll mode: use rollWidth for width constraint, unlimited height (or maxLinearMeters)
-        maxWidth = dtfOptions.rollWidth || canvasWidth;
-        
-        if (dtfOptions.maxLinearMeters) {
-          maxHeight = dtfOptions.maxLinearMeters * 1000; // Convert meters to mm
-        } else {
-          maxHeight = 10000; // Default reasonable limit: 10 meters
-        }
-      } else {
-        // Sheet mode: use canvas dimensions
-        maxWidth = canvasWidth;
-        maxHeight = canvasHeight;
-      }
+      // Use consolidated dimension checking
+      const { maxWidth, maxHeight } = getDimensionLimits(canvasWidth, canvasHeight, dtfOptions);
       
       if (width > maxWidth || height > maxHeight) return;
 
