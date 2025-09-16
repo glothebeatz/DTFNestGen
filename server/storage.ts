@@ -2,6 +2,7 @@ import { type User, type InsertUser, type Project, type InsertProject, type Desi
 import { neon } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-http";
 import { eq, desc } from "drizzle-orm";
+import { DatabaseTable, PaginatedResult, PaginationOptions } from "./types/database";
 
 // Production PostgreSQL database connection
 const sql = neon(process.env.DATABASE_URL!);
@@ -14,36 +15,36 @@ export interface IStorage {
   getUserByUsername(username: string): Promise<User | undefined>; // Legacy support
   createUser(user: InsertUser): Promise<User>;
   updateUser(id: string, user: Partial<User>): Promise<User | undefined>;
-  
+
   // Session management methods
   getUserBySessionToken(token: string): Promise<User | undefined>;
   updateUserSession(id: string, sessionToken: string, sessionExpiry: Date): Promise<User | undefined>;
   clearUserSession(id: string): Promise<boolean>;
-  
+
   // Password reset methods
   setPasswordResetToken(email: string, token: string, expiry: Date): Promise<boolean>;
   getUserByPasswordResetToken(token: string): Promise<User | undefined>;
   clearPasswordResetToken(userId: string): Promise<boolean>;
-  
+
   // Email verification methods
   setEmailVerificationToken(userId: string, token: string): Promise<boolean>;
   verifyUserEmail(token: string): Promise<User | undefined>;
-  
+
   // Project methods
   getProject(id: string): Promise<Project | undefined>;
-  getProjects(): Promise<Project[]>;
+  getProjects(options?: PaginationOptions): Promise<PaginatedResult<Project> | Project[]>;
   createProject(project: InsertProject): Promise<Project>;
   updateProject(id: string, project: Partial<Project>): Promise<Project | undefined>;
   deleteProject(id: string): Promise<boolean>;
   saveProjectState(id: string, canvasSettings: any, placements: InsertDesignPlacement[]): Promise<Project | undefined>;
-  
+
   // Design methods
   getDesign(id: string): Promise<Design | undefined>;
-  getDesignsByProject(projectId: string): Promise<Design[]>;
+  getDesignsByProject(projectId: string, options?: PaginationOptions): Promise<PaginatedResult<Design> | Design[]>;
   createDesign(design: InsertDesign): Promise<Design>;
   updateDesign(id: string, design: Partial<Design>): Promise<Design | undefined>;
   deleteDesign(id: string): Promise<boolean>;
-  
+
   // Design placement methods
   getDesignPlacement(id: string): Promise<DesignPlacement | undefined>;
   getDesignPlacementsByProject(projectId: string): Promise<DesignPlacement[]>;
@@ -51,23 +52,23 @@ export interface IStorage {
   updateDesignPlacement(id: string, placement: Partial<DesignPlacement>): Promise<DesignPlacement | undefined>;
   deleteDesignPlacement(id: string): Promise<boolean>;
   deleteDesignPlacementsByProject(projectId: string): Promise<boolean>;
-  
+
   // Job Queue Management methods
   getJob(id: string): Promise<Job | undefined>;
-  getJobs(): Promise<Job[]>;
-  getJobsByStatus(status: string): Promise<Job[]>;
-  getJobsByPriority(priority: string): Promise<Job[]>;
+  getJobs(options?: PaginationOptions): Promise<PaginatedResult<Job> | Job[]>;
+  getJobsByStatus(status: string, options?: PaginationOptions): Promise<PaginatedResult<Job> | Job[]>;
+  getJobsByPriority(priority: string, options?: PaginationOptions): Promise<PaginatedResult<Job> | Job[]>;
   createJob(job: InsertJob): Promise<Job>;
   updateJob(id: string, job: Partial<Job>): Promise<Job | undefined>;
   deleteJob(id: string): Promise<boolean>;
   updateJobStatus(id: string, status: string): Promise<Job | undefined>;
-  
+
   // Layout Templates Management methods
   getLayoutTemplate(id: string): Promise<LayoutTemplate | undefined>;
-  getLayoutTemplates(): Promise<LayoutTemplate[]>;
-  getLayoutTemplatesByCategory(category: string): Promise<LayoutTemplate[]>;
-  getLayoutTemplatesByCustomer(customerName: string): Promise<LayoutTemplate[]>;
-  getPublicLayoutTemplates(): Promise<LayoutTemplate[]>;
+  getLayoutTemplates(options?: PaginationOptions): Promise<PaginatedResult<LayoutTemplate> | LayoutTemplate[]>;
+  getLayoutTemplatesByCategory(category: string, options?: PaginationOptions): Promise<PaginatedResult<LayoutTemplate> | LayoutTemplate[]>;
+  getLayoutTemplatesByCustomer(customerName: string, options?: PaginationOptions): Promise<PaginatedResult<LayoutTemplate> | LayoutTemplate[]>;
+  getPublicLayoutTemplates(options?: PaginationOptions): Promise<PaginatedResult<LayoutTemplate> | LayoutTemplate[]>;
   createLayoutTemplate(template: InsertLayoutTemplate): Promise<LayoutTemplate>;
   updateLayoutTemplate(id: string, template: Partial<LayoutTemplate>): Promise<LayoutTemplate | undefined>;
   deleteLayoutTemplate(id: string): Promise<boolean>;
@@ -76,50 +77,74 @@ export interface IStorage {
 
 export class PostgreSQLStorage implements IStorage {
   // Generic helper methods for common database patterns
-  private async getById<T>(table: any, id: string): Promise<T | undefined> {
+  private async getById<T>(table: DatabaseTable, id: string): Promise<T | undefined> {
     const result = await db.select().from(table).where(eq(table.id, id)).limit(1);
-    return result[0];
+    return result[0] as T | undefined;
   }
 
-  private async createEntity<TInsert, TSelect>(table: any, data: TInsert): Promise<TSelect> {
-    const result = await db.insert(table).values(data as any).returning();
-    return (Array.isArray(result) ? result[0] : result) as TSelect;
+  private async createEntity<TInsert, TSelect>(table: DatabaseTable, data: TInsert): Promise<TSelect> {
+    const result = await db.insert(table).values(data).returning();
+    return result[0] as TSelect;
   }
 
-  private async updateEntity<TSelect>(table: any, id: string, updates: Partial<TSelect>): Promise<TSelect | undefined> {
+  private async updateEntity<TSelect>(table: DatabaseTable, id: string, updates: Partial<TSelect>): Promise<TSelect | undefined> {
     const result = await db
       .update(table)
       .set(updates)
       .where(eq(table.id, id))
       .returning();
-    return result[0];
+    return result[0] as TSelect | undefined;
   }
 
-  private async updateEntityWithTimestamp<TSelect>(table: any, id: string, updates: Partial<TSelect>): Promise<TSelect | undefined> {
+  private async updateEntityWithTimestamp<TSelect>(table: DatabaseTable, id: string, updates: Partial<TSelect>): Promise<TSelect | undefined> {
     const result = await db
       .update(table)
       .set({ ...updates, updatedAt: new Date() })
       .where(eq(table.id, id))
       .returning();
-    return result[0];
+    return result[0] as TSelect | undefined;
   }
 
-  private async deleteEntity(table: any, id: string): Promise<boolean> {
+  private async deleteEntity(table: DatabaseTable, id: string): Promise<boolean> {
     const result = await db.delete(table).where(eq(table.id, id)).returning();
     return Array.isArray(result) && result.length > 0;
   }
 
-  private async getAllWithOrder<T>(table: any, orderColumn?: any): Promise<T[]> {
+  private async getAllWithOrder<T>(table: DatabaseTable, orderColumn?: any): Promise<T[]> {
     const query = db.select().from(table);
-    return orderColumn ? query.orderBy(desc(orderColumn)) : query;
+    return (orderColumn ? query.orderBy(desc(orderColumn)) : query) as Promise<T[]>;
   }
 
-  private normalizeLayoutTemplate(template: any): LayoutTemplate {
+  // Pagination helper
+  private async getPaginated<T>(
+    table: DatabaseTable,
+    options: PaginationOptions,
+    orderColumn?: any
+  ): Promise<PaginatedResult<T>> {
+    const { page, limit, offset } = options;
+
+    const countQuery = db.select({ count: 'count(*)' }).from(table);
+    const totalResult = await countQuery;
+    const total = parseInt(totalResult[0]?.count as string) || 0;
+
+    const query = db.select().from(table).limit(limit).offset(offset);
+    const data = await (orderColumn ? query.orderBy(desc(orderColumn)) : query) as T[];
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit)
+    };
+  }
+
+  private normalizeLayoutTemplate(template: Record<string, any>): LayoutTemplate {
     return {
       ...template,
       tags: Array.isArray(template.tags) ? template.tags as string[] : [],
       targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    };
+    } as LayoutTemplate;
   }
 
   // User methods
@@ -231,7 +256,10 @@ export class PostgreSQLStorage implements IStorage {
     return this.getById<Project>(projects, id);
   }
 
-  async getProjects(): Promise<Project[]> {
+  async getProjects(options?: PaginationOptions): Promise<PaginatedResult<Project> | Project[]> {
+    if (options) {
+      return this.getPaginated<Project>(projects, options, projects.createdAt);
+    }
     return this.getAllWithOrder<Project>(projects, projects.createdAt);
   }
 
@@ -275,7 +303,36 @@ export class PostgreSQLStorage implements IStorage {
     return this.getById<Design>(designs, id);
   }
 
-  async getDesignsByProject(projectId: string): Promise<Design[]> {
+  async getDesignsByProject(projectId: string, options?: PaginationOptions): Promise<PaginatedResult<Design> | Design[]> {
+    if (options) {
+      const { page, limit, offset } = options;
+
+      // Get total count
+      const countQuery = db.select({ count: 'count(*)' }).from(designs).where(eq(designs.projectId, projectId));
+      const totalResult = await countQuery;
+      const total = parseInt(totalResult[0]?.count as string) || 0;
+
+      // Get paginated data
+      const result = await db.select().from(designs)
+        .where(eq(designs.projectId, projectId))
+        .limit(limit)
+        .offset(offset)
+        .orderBy(desc(designs.createdAt));
+
+      const data = result.map(design => ({
+        ...design,
+        tags: Array.isArray(design.tags) ? design.tags : []
+      })) as Design[];
+
+      return {
+        data,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit)
+      };
+    }
+
     const result = await db.select().from(designs).where(eq(designs.projectId, projectId));
     return result.map(design => ({
       ...design,

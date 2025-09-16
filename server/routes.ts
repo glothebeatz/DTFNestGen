@@ -1,45 +1,111 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema, insertJobSchema, updateJobSchema, jobStatusUpdateSchema, insertLayoutTemplateSchema, insertUserSchema, loginUserSchema, requestPasswordResetSchema, resetPasswordSchema } from "@shared/schema";
+import { insertProjectSchema, insertDesignSchema, insertDesignPlacementSchema, insertJobSchema, updateJobSchema, jobStatusUpdateSchema, insertLayoutTemplateSchema, insertUserSchema, loginUserSchema, requestPasswordResetSchema, resetPasswordSchema, User } from "@shared/schema";
 import multer from "multer";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { randomUUID } from "crypto";
+import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
+import { createImageValidator, generateSafeFilename } from "./utils/fileValidation";
+import { ErrorHandler } from "./utils/errorHandler";
+import { AuthenticatedRequest, FileUploadRequest, JWTPayload, SessionData } from "./types/express";
+import { parsePaginationQuery, createPaginationMeta } from "./utils/pagination";
+import { fileStorage } from "./utils/fileStorage";
 
-const upload = multer({ 
+// Configure multer with enhanced security
+const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
+  limits: {
+    fileSize: parseInt(process.env.MAX_FILE_SIZE || '10485760'), // 10MB default
+    files: 1, // Only allow one file per request
+    fieldSize: 1024 * 1024, // 1MB field size limit
+  },
+  fileFilter: (req, file, cb) => {
+    // Basic MIME type check (more thorough validation happens later)
+    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/svg+xml', 'image/gif'];
+    if (allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error(`Invalid file type: ${file.mimetype}`));
+    }
+  }
 });
 
-// JWT secret for session tokens
-const JWT_SECRET = process.env.SESSION_SECRET || "dtf-nesting-secret-key";
+// Initialize file validator
+const imageValidator = createImageValidator();
+
+// JWT secret for session tokens - MUST be set in production
+const JWT_SECRET = process.env.SESSION_SECRET;
+
+if (!JWT_SECRET) {
+  throw new Error("SESSION_SECRET environment variable is required");
+}
+
+// Session configuration
+const PgSession = connectPgSimple(session);
 
 // Authentication middleware
-const authenticateToken = async (req: any, res: any, next: any) => {
+const authenticateUser = async (req: Request, res: Response, next: NextFunction): Promise<void | Response> => {
+  // Check for session-based authentication first
+  if (req.session?.userId) {
+    try {
+      const user = await storage.getUser(req.session.userId);
+      if (user) {
+        req.user = user;
+        return next();
+      }
+    } catch (error) {
+      console.error("Session user lookup failed:", error);
+    }
+  }
+
+  // Fallback to JWT token authentication for API compatibility
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
 
   if (!token) {
-    return res.status(401).json({ message: "Access token required" });
+    return ErrorHandler.handleAuthError(res, "Authentication required");
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as any;
+    const decoded = jwt.verify(token, JWT_SECRET) as JWTPayload;
     const user = await storage.getUserBySessionToken(token);
-    
+
     if (!user) {
-      return res.status(401).json({ message: "Invalid or expired session" });
+      return ErrorHandler.handleAuthError(res, "Invalid or expired session");
     }
-    
+
     req.user = user;
     next();
   } catch (error) {
-    return res.status(403).json({ message: "Invalid token" });
+    return ErrorHandler.handleAuthError(res, "Invalid token");
   }
 };
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Configure secure sessions
+  const sessionConfig = {
+    store: new PgSession({
+      conString: process.env.DATABASE_URL,
+      tableName: 'session',
+      createTableIfMissing: true,
+    }),
+    name: 'dtf.sid',
+    secret: JWT_SECRET,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      secure: process.env.NODE_ENV === 'production',
+      httpOnly: true,
+      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+      sameSite: 'strict' as const,
+    }
+  };
+
+  app.use(session(sessionConfig));
+
   // Authentication routes
   
   // User registration with business information
@@ -50,7 +116,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Check if user already exists
       const existingUser = await storage.getUserByEmail(validatedData.email);
       if (existingUser) {
-        return res.status(400).json({ message: "Email already registered" });
+        return ErrorHandler.sendError(res, "Email already registered", "EMAIL_EXISTS", 409);
       }
       
       // Hash password
@@ -66,26 +132,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const verificationToken = randomUUID();
       await storage.setEmailVerificationToken(user.id, verificationToken);
       
-      // Create session token
+      // Create secure session
+      if (req.session) {
+        req.session.userId = user.id;
+      }
+
+      // Also create JWT token for API compatibility
       const sessionToken = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
       const sessionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-      
+
       await storage.updateUserSession(user.id, sessionToken, sessionExpiry);
-      
+
       // Return user without password and tokens
       const { password, emailVerificationToken, passwordResetToken, sessionToken: token, ...safeUser } = user;
-      
-      res.status(201).json({
-        user: safeUser,
-        sessionToken,
-        message: "Registration successful! Please verify your email to activate all features."
-      });
+
+      return ErrorHandler.sendSuccess(
+        res,
+        { user: safeUser, sessionToken },
+        "Registration successful! Please verify your email to activate all features.",
+        201
+      );
     } catch (error: any) {
       console.error("Registration error:", error);
-      if (error.name === 'ZodError') {
-        return res.status(400).json({ message: "Invalid registration data", errors: error.errors });
-      }
-      res.status(500).json({ message: "Registration failed" });
+      return ErrorHandler.handleGenericError(res, error, "Registration failed");
     }
   });
   
@@ -97,50 +166,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Find user by email
       const user = await storage.getUserByEmail(validatedData.email);
       if (!user) {
-        return res.status(401).json({ message: "Invalid email or password" });
+        return ErrorHandler.handleAuthError(res, "Invalid email or password");
       }
-      
+
       // Verify password
       const isPasswordValid = await bcrypt.compare(validatedData.password, user.password);
       if (!isPasswordValid) {
-        return res.status(401).json({ message: "Invalid email or password" });
+        return ErrorHandler.handleAuthError(res, "Invalid email or password");
       }
       
-      // Create session token
+      // Create secure session
+      if (req.session) {
+        req.session.userId = user.id;
+      }
+
+      // Also create JWT token for API compatibility
       const sessionToken = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
       const sessionExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-      
+
       await storage.updateUserSession(user.id, sessionToken, sessionExpiry);
-      
+
       // Return user without password and tokens
       const { password, emailVerificationToken, passwordResetToken, sessionToken: token, ...safeUser } = user;
-      
-      res.json({
-        user: safeUser,
-        sessionToken,
-        message: "Login successful"
-      });
+
+      return ErrorHandler.sendSuccess(
+        res,
+        { user: safeUser, sessionToken },
+        "Login successful"
+      );
     } catch (error: any) {
       console.error("Login error:", error);
-      if (error.name === 'ZodError') {
-        return res.status(400).json({ message: "Invalid login data", errors: error.errors });
-      }
-      res.status(500).json({ message: "Login failed" });
+      return ErrorHandler.handleGenericError(res, error, "Login failed");
     }
   });
   
   // Get current user profile
-  app.get("/api/auth/me", authenticateToken, async (req: any, res) => {
+  app.get("/api/auth/me", authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const { password, emailVerificationToken, passwordResetToken, sessionToken, ...safeUser } = req.user;
-      res.json(safeUser);
+      return ErrorHandler.sendSuccess(res, safeUser);
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch user profile" });
+      return ErrorHandler.handleGenericError(res, error, "Failed to fetch user profile");
     }
   });
   
   // Update user profile
-  app.put("/api/auth/me", authenticateToken, async (req: any, res) => {
+  app.put("/api/auth/me", authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const updates = req.body;
       
@@ -166,12 +237,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
   
   // Logout
-  app.post("/api/auth/logout", authenticateToken, async (req: any, res) => {
+  app.post("/api/auth/logout", authenticateUser, async (req: AuthenticatedRequest, res: Response) => {
     try {
+      // Clear session
+      if (req.session) {
+        req.session.destroy((err: Error | null) => {
+          if (err) {
+            console.error("Session destruction error:", err);
+          }
+        });
+      }
+
+      // Clear JWT session
       await storage.clearUserSession(req.user.id);
-      res.json({ message: "Logged out successfully" });
+
+      res.clearCookie('dtf.sid');
+      return ErrorHandler.sendSuccess(res, null, "Logged out successfully");
     } catch (error) {
-      res.status(500).json({ message: "Logout failed" });
+      return ErrorHandler.handleGenericError(res, error, "Logout failed");
     }
   });
   
@@ -247,12 +330,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Project routes
-  app.get("/api/projects", async (req, res) => {
+  app.get("/api/projects", async (req: Request, res: Response) => {
     try {
-      const projects = await storage.getProjects();
-      res.json(projects);
+      const paginationOptions = parsePaginationQuery(req);
+      const result = await storage.getProjects(paginationOptions);
+
+      if (paginationOptions && typeof result === 'object' && 'data' in result) {
+        // Paginated response
+        const meta = createPaginationMeta(result.page, result.limit, result.total);
+        return ErrorHandler.sendSuccess(res, result.data, "Projects retrieved successfully", 200, { pagination: meta });
+      } else {
+        // Non-paginated response
+        return ErrorHandler.sendSuccess(res, result, "Projects retrieved successfully");
+      }
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch projects" });
+      return ErrorHandler.handleGenericError(res, error, "Failed to fetch projects");
     }
   });
 
@@ -270,11 +362,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const project = await storage.getProject(req.params.id);
       if (!project) {
-        return res.status(404).json({ message: "Project not found" });
+        return ErrorHandler.handleNotFound(res, "Project");
       }
-      res.json(project);
+      return ErrorHandler.sendSuccess(res, project);
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch project" });
+      return ErrorHandler.handleGenericError(res, error, "Failed to fetch project");
     }
   });
 
@@ -303,47 +395,101 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Design routes
-  app.get("/api/projects/:projectId/designs", async (req, res) => {
+  app.get("/api/projects/:projectId/designs", async (req: Request, res: Response) => {
     try {
-      const designs = await storage.getDesignsByProject(req.params.projectId);
-      res.json(designs);
+      const paginationOptions = parsePaginationQuery(req);
+      const result = await storage.getDesignsByProject(req.params.projectId, paginationOptions);
+
+      if (paginationOptions && typeof result === 'object' && 'data' in result) {
+        // Paginated response
+        const meta = createPaginationMeta(result.page, result.limit, result.total);
+        return ErrorHandler.sendSuccess(res, result.data, "Designs retrieved successfully", 200, { pagination: meta });
+      } else {
+        // Non-paginated response
+        return ErrorHandler.sendSuccess(res, result, "Designs retrieved successfully");
+      }
     } catch (error) {
-      res.status(500).json({ message: "Failed to fetch designs" });
+      return ErrorHandler.handleGenericError(res, error, "Failed to fetch designs");
     }
   });
 
-  app.post("/api/projects/:projectId/designs", upload.single('file'), async (req, res) => {
+  app.post("/api/projects/:projectId/designs", upload.single('file'), async (req: FileUploadRequest, res: Response) => {
     try {
       if (!req.file) {
-        return res.status(400).json({ message: "No file uploaded" });
+        return res.status(400).json({
+          message: "No file uploaded",
+          code: "NO_FILE"
+        });
       }
 
-      // **CRITICAL FIX**: Real image dimension detection
+      // Comprehensive file validation
+      const validationResult = imageValidator.validate(req.file);
+      if (!validationResult.isValid) {
+        return res.status(400).json({
+          message: "File validation failed",
+          code: "VALIDATION_FAILED",
+          errors: validationResult.errors,
+          metadata: validationResult.metadata
+        });
+      }
+
+      // Generate safe filename
+      const safeFilename = generateSafeFilename(req.file.originalname);
+
+      // Real image dimension detection with enhanced error handling
       let actualWidth = 100;
       let actualHeight = 100;
+      let imageMetadata: any = {};
 
       try {
         const sharp = await import('sharp');
-        // Get actual image dimensions using sharp
         const metadata = await sharp.default(req.file.buffer).metadata();
-        actualWidth = metadata.width || 100;
-        actualHeight = metadata.height || 100;
+
+        if (!metadata.width || !metadata.height) {
+          throw new Error('Unable to determine image dimensions');
+        }
+
+        actualWidth = metadata.width;
+        actualHeight = metadata.height;
+        imageMetadata = {
+          format: metadata.format,
+          space: metadata.space,
+          channels: metadata.channels,
+          depth: metadata.depth,
+          density: metadata.density,
+          hasAlpha: metadata.hasAlpha,
+        };
 
         // Convert pixels to mm at 300 DPI (production standard)
         const pixelsPerMm = 300 / 25.4; // 300 DPI to mm
         actualWidth = Math.round(actualWidth / pixelsPerMm * 100) / 100;
         actualHeight = Math.round(actualHeight / pixelsPerMm * 100) / 100;
       } catch (imageError) {
-        console.warn('Failed to detect image dimensions, using defaults:', imageError);
-        // Fallback: use reasonable defaults based on file size for estimation
+        console.warn('Failed to detect image dimensions:', imageError);
+
+        // Enhanced fallback based on file type and size
         const fileSizeKB = req.file.size / 1024;
-        if (fileSizeKB > 500) { // Large file likely high resolution
+        if (req.file.mimetype === 'image/svg+xml') {
+          // SVG files don't have inherent dimensions
+          actualWidth = 100;
+          actualHeight = 100;
+        } else if (fileSizeKB > 500) {
+          // Large file likely high resolution
           actualWidth = 150;
           actualHeight = 150;
+        } else {
+          // Small file, conservative estimate
+          actualWidth = 50;
+          actualHeight = 50;
         }
       }
 
-      const fileData = req.file.buffer.toString('base64');
+      // Store file using proper file storage
+      const storedFile = await fileStorage.storeFile(req.file, 'designs', {
+        originalWidth: actualWidth,
+        originalHeight: actualHeight,
+        imageMetadata
+      });
 
       // Parse tags from comma-separated string to array
       const parseTags = (tagsString: string | undefined): string[] => {
@@ -355,15 +501,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const designData = {
         projectId: req.params.projectId,
-        name: req.body.name || req.file.originalname.replace(/\.[^/.]+$/, ""), // Remove extension
-        filename: req.file.originalname,
+        name: req.body.name || storedFile.originalName.replace(/\.[^/.]+$/, ""), // Remove extension
+        filename: storedFile.filename,
         width: parseFloat(req.body.width) || actualWidth,
         height: parseFloat(req.body.height) || actualHeight,
         x: parseFloat(req.body.x) || 0,
         y: parseFloat(req.body.y) || 0,
         rotation: parseInt(req.body.rotation) || 0,
         copies: parseInt(req.body.copies) || 1,
-        fileData: `data:${req.file.mimetype};base64,${fileData}`,
+        fileData: storedFile.url, // Store URL instead of base64
         
         // Advanced Design Library fields
         category: req.body.category || "uncategorized",
@@ -373,7 +519,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         version: 1,
         originalDesignId: null,
         usageCount: 0,
-        fileSize: req.file.size || null,
+        fileSize: storedFile.size,
         colorCount: null,
         complexity: req.body.complexity || "medium"
       };
@@ -383,10 +529,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json(design);
     } catch (error: any) {
       console.error('Design upload error:', error);
+
+      // Handle different types of errors appropriately
       if (error.name === 'ZodError') {
-        return res.status(400).json({ message: "Invalid design data", errors: error.errors });
+        return res.status(400).json({
+          message: "Invalid design data",
+          code: "VALIDATION_ERROR",
+          errors: error.errors
+        });
       }
-      res.status(500).json({ message: "Upload failed", error: error.message });
+
+      if (error.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          message: "File too large",
+          code: "FILE_TOO_LARGE",
+          maxSize: parseInt(process.env.MAX_FILE_SIZE || '10485760')
+        });
+      }
+
+      if (error.code === 'LIMIT_UNEXPECTED_FILE') {
+        return res.status(400).json({
+          message: "Unexpected file field",
+          code: "UNEXPECTED_FILE"
+        });
+      }
+
+      if (error.message && error.message.includes('Invalid file type')) {
+        return res.status(400).json({
+          message: error.message,
+          code: "INVALID_FILE_TYPE"
+        });
+      }
+
+      res.status(500).json({
+        message: "Upload failed",
+        code: "UPLOAD_ERROR",
+        error: process.env.NODE_ENV === 'development' ? error.message : 'Internal server error'
+      });
     }
   });
 

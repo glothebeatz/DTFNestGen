@@ -1,6 +1,8 @@
 import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { fileStorage } from "./utils/fileStorage";
+import path from "path";
 
 const app = express();
 app.use(express.json());
@@ -37,6 +39,13 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Initialize file storage
+  await fileStorage.initialize();
+
+  // Serve uploaded files
+  const uploadDir = process.env.UPLOAD_DIR || './uploads';
+  app.use('/uploads', express.static(path.resolve(uploadDir)));
+
   const server = await registerRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
