@@ -206,6 +206,13 @@ export default function DTFNesting() {
   // Fetch designs for current project
   const { data: designs = [], isLoading: designsLoading } = useQuery<Design[]>({
     queryKey: ["/api/projects", currentProject?.id, "designs"],
+    queryFn: async () => {
+      if (!currentProject?.id) return [];
+      const response = await apiRequest("GET", `/api/projects/${currentProject.id}/designs`);
+      const data = await response.json();
+      // Handle wrapped response format
+      return Array.isArray(data) ? data : (data.data || []);
+    },
     enabled: !!currentProject?.id,
   });
 
