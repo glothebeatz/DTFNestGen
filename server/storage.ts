@@ -75,10 +75,56 @@ export interface IStorage {
 }
 
 export class PostgreSQLStorage implements IStorage {
+  // Generic helper methods for common database patterns
+  private async getById<T>(table: any, id: string): Promise<T | undefined> {
+    const result = await db.select().from(table).where(eq(table.id, id)).limit(1);
+    return result[0];
+  }
+
+  private async createEntity<TInsert, TSelect>(table: any, data: TInsert): Promise<TSelect> {
+    const result = await db.insert(table).values(data).returning();
+    return result[0];
+  }
+
+  private async updateEntity<TSelect>(table: any, id: string, updates: Partial<TSelect>): Promise<TSelect | undefined> {
+    const result = await db
+      .update(table)
+      .set(updates)
+      .where(eq(table.id, id))
+      .returning();
+    return result[0];
+  }
+
+  private async updateEntityWithTimestamp<TSelect>(table: any, id: string, updates: Partial<TSelect>): Promise<TSelect | undefined> {
+    const result = await db
+      .update(table)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(table.id, id))
+      .returning();
+    return result[0];
+  }
+
+  private async deleteEntity(table: any, id: string): Promise<boolean> {
+    const result = await db.delete(table).where(eq(table.id, id)).returning();
+    return result.length > 0;
+  }
+
+  private async getAllWithOrder<T>(table: any, orderColumn?: any): Promise<T[]> {
+    const query = db.select().from(table);
+    return orderColumn ? query.orderBy(desc(orderColumn)) : query;
+  }
+
+  private normalizeLayoutTemplate(template: any): LayoutTemplate {
+    return {
+      ...template,
+      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
+      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
+    };
+  }
+
   // User methods
   async getUser(id: string): Promise<User | undefined> {
-    const result = await db.select().from(users).where(eq(users.id, id)).limit(1);
-    return result[0];
+    return this.getById<User>(users, id);
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
@@ -104,12 +150,7 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   async updateUser(id: string, updates: Partial<User>): Promise<User | undefined> {
-    const result = await db
-      .update(users)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(users.id, id))
-      .returning();
-    return result[0];
+    return this.updateEntityWithTimestamp<User>(users, id, updates);
   }
 
   // Session management methods
@@ -187,26 +228,19 @@ export class PostgreSQLStorage implements IStorage {
 
   // Project methods
   async getProject(id: string): Promise<Project | undefined> {
-    const result = await db.select().from(projects).where(eq(projects.id, id)).limit(1);
-    return result[0];
+    return this.getById<Project>(projects, id);
   }
 
   async getProjects(): Promise<Project[]> {
-    return db.select().from(projects).orderBy(desc(projects.createdAt));
+    return this.getAllWithOrder<Project>(projects, projects.createdAt);
   }
 
   async createProject(insertProject: InsertProject): Promise<Project> {
-    const result = await db.insert(projects).values(insertProject).returning();
-    return result[0];
+    return this.createEntity<InsertProject, Project>(projects, insertProject);
   }
 
   async updateProject(id: string, updates: Partial<Project>): Promise<Project | undefined> {
-    const result = await db
-      .update(projects)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(projects.id, id))
-      .returning();
-    return result[0];
+    return this.updateEntityWithTimestamp<Project>(projects, id, updates);
   }
 
   async deleteProject(id: string): Promise<boolean> {
@@ -238,8 +272,7 @@ export class PostgreSQLStorage implements IStorage {
 
   // Design methods
   async getDesign(id: string): Promise<Design | undefined> {
-    const result = await db.select().from(designs).where(eq(designs.id, id)).limit(1);
-    return result[0];
+    return this.getById<Design>(designs, id);
   }
 
   async getDesignsByProject(projectId: string): Promise<Design[]> {
@@ -247,28 +280,20 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   async createDesign(insertDesign: InsertDesign): Promise<Design> {
-    const result = await db.insert(designs).values(insertDesign).returning();
-    return result[0];
+    return this.createEntity<InsertDesign, Design>(designs, insertDesign);
   }
 
   async updateDesign(id: string, updates: Partial<Design>): Promise<Design | undefined> {
-    const result = await db
-      .update(designs)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(designs.id, id))
-      .returning();
-    return result[0];
+    return this.updateEntityWithTimestamp<Design>(designs, id, updates);
   }
 
   async deleteDesign(id: string): Promise<boolean> {
-    const result = await db.delete(designs).where(eq(designs.id, id)).returning();
-    return result.length > 0;
+    return this.deleteEntity(designs, id);
   }
 
   // Design placement methods
   async getDesignPlacement(id: string): Promise<DesignPlacement | undefined> {
-    const result = await db.select().from(designPlacements).where(eq(designPlacements.id, id)).limit(1);
-    return result[0];
+    return this.getById<DesignPlacement>(designPlacements, id);
   }
 
   async getDesignPlacementsByProject(projectId: string): Promise<DesignPlacement[]> {
@@ -276,37 +301,29 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   async createDesignPlacement(insertPlacement: InsertDesignPlacement): Promise<DesignPlacement> {
-    const result = await db.insert(designPlacements).values(insertPlacement).returning();
-    return result[0];
+    return this.createEntity<InsertDesignPlacement, DesignPlacement>(designPlacements, insertPlacement);
   }
 
   async updateDesignPlacement(id: string, updates: Partial<DesignPlacement>): Promise<DesignPlacement | undefined> {
-    const result = await db
-      .update(designPlacements)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(designPlacements.id, id))
-      .returning();
-    return result[0];
+    return this.updateEntity<DesignPlacement>(designPlacements, id, updates);
   }
 
   async deleteDesignPlacement(id: string): Promise<boolean> {
-    const result = await db.delete(designPlacements).where(eq(designPlacements.id, id)).returning();
-    return result.length > 0;
+    return this.deleteEntity(designPlacements, id);
   }
 
   async deleteDesignPlacementsByProject(projectId: string): Promise<boolean> {
     const result = await db.delete(designPlacements).where(eq(designPlacements.projectId, projectId)).returning();
-    return result.length >= 0; // Return true even if no rows deleted
+    return result.length > 0; // Return true only if rows were actually deleted
   }
 
   // Job methods
   async getJob(id: string): Promise<Job | undefined> {
-    const result = await db.select().from(jobs).where(eq(jobs.id, id)).limit(1);
-    return result[0];
+    return this.getById<Job>(jobs, id);
   }
 
   async getJobs(): Promise<Job[]> {
-    return db.select().from(jobs).orderBy(desc(jobs.createdAt));
+    return this.getAllWithOrder<Job>(jobs, jobs.createdAt);
   }
 
   async getJobsByStatus(status: string): Promise<Job[]> {
@@ -318,22 +335,15 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   async createJob(insertJob: InsertJob): Promise<Job> {
-    const result = await db.insert(jobs).values(insertJob).returning();
-    return result[0];
+    return this.createEntity<InsertJob, Job>(jobs, insertJob);
   }
 
   async updateJob(id: string, updates: Partial<Job>): Promise<Job | undefined> {
-    const result = await db
-      .update(jobs)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(jobs.id, id))
-      .returning();
-    return result[0];
+    return this.updateEntityWithTimestamp<Job>(jobs, id, updates);
   }
 
   async deleteJob(id: string): Promise<boolean> {
-    const result = await db.delete(jobs).where(eq(jobs.id, id)).returning();
-    return result.length > 0;
+    return this.deleteEntity(jobs, id);
   }
 
   async updateJobStatus(id: string, status: string): Promise<Job | undefined> {
@@ -342,86 +352,50 @@ export class PostgreSQLStorage implements IStorage {
 
   // Layout Template methods
   async getLayoutTemplate(id: string): Promise<LayoutTemplate | undefined> {
-    const result = await db.select().from(layoutTemplates).where(eq(layoutTemplates.id, id)).limit(1);
-    const template = result[0];
+    const template = await this.getById<any>(layoutTemplates, id);
     if (!template) return undefined;
-    return {
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    };
+    return this.normalizeLayoutTemplate(template);
   }
 
   async getLayoutTemplates(): Promise<LayoutTemplate[]> {
-    const result = await db.select().from(layoutTemplates).orderBy(desc(layoutTemplates.createdAt));
-    return result.map(template => ({
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    }));
+    const result = await this.getAllWithOrder<any>(layoutTemplates, layoutTemplates.createdAt);
+    return result.map(template => this.normalizeLayoutTemplate(template));
   }
 
   async getLayoutTemplatesByCategory(category: string): Promise<LayoutTemplate[]> {
     const result = await db.select().from(layoutTemplates)
       .where(eq(layoutTemplates.category, category))
       .orderBy(desc(layoutTemplates.createdAt));
-    return result.map(template => ({
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    }));
+    return result.map(template => this.normalizeLayoutTemplate(template));
   }
 
   async getLayoutTemplatesByCustomer(customerName: string): Promise<LayoutTemplate[]> {
     const result = await db.select().from(layoutTemplates)
       .where(eq(layoutTemplates.customerName, customerName))
       .orderBy(desc(layoutTemplates.createdAt));
-    return result.map(template => ({
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    }));
+    return result.map(template => this.normalizeLayoutTemplate(template));
   }
 
   async getPublicLayoutTemplates(): Promise<LayoutTemplate[]> {
     const result = await db.select().from(layoutTemplates)
       .where(eq(layoutTemplates.isPublic, true))
       .orderBy(desc(layoutTemplates.createdAt));
-    return result.map(template => ({
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    }));
+    return result.map(template => this.normalizeLayoutTemplate(template));
   }
 
   async createLayoutTemplate(insertTemplate: InsertLayoutTemplate): Promise<LayoutTemplate> {
-    const result = await db.insert(layoutTemplates).values(insertTemplate).returning();
-    const template = result[0];
-    return {
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    };
+    const template = await this.createEntity<InsertLayoutTemplate, any>(layoutTemplates, insertTemplate);
+    return this.normalizeLayoutTemplate(template);
   }
 
   async updateLayoutTemplate(id: string, updates: Partial<LayoutTemplate>): Promise<LayoutTemplate | undefined> {
-    const result = await db
-      .update(layoutTemplates)
-      .set({ ...updates, updatedAt: new Date() })
-      .where(eq(layoutTemplates.id, id))
-      .returning();
-    const template = result[0];
+    const template = await this.updateEntityWithTimestamp<any>(layoutTemplates, id, updates);
     if (!template) return undefined;
-    return {
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    };
+    return this.normalizeLayoutTemplate(template);
   }
 
   async deleteLayoutTemplate(id: string): Promise<boolean> {
-    const result = await db.delete(layoutTemplates).where(eq(layoutTemplates.id, id)).returning();
-    return result.length > 0;
+    return this.deleteEntity(layoutTemplates, id);
   }
 
   async updateTemplateUsage(id: string): Promise<LayoutTemplate | undefined> {
@@ -430,22 +404,12 @@ export class PostgreSQLStorage implements IStorage {
     if (!current) return undefined;
     
     // Update with incremented usage count
-    const result = await db
-      .update(layoutTemplates)
-      .set({ 
-        usageCount: (current.usageCount || 0) + 1,
-        lastUsedAt: new Date(),
-        updatedAt: new Date() 
-      })
-      .where(eq(layoutTemplates.id, id))
-      .returning();
-    const template = result[0];
+    const template = await this.updateEntityWithTimestamp<any>(layoutTemplates, id, {
+      usageCount: (current.usageCount || 0) + 1,
+      lastUsedAt: new Date()
+    });
     if (!template) return undefined;
-    return {
-      ...template,
-      tags: Array.isArray(template.tags) ? template.tags as string[] : [],
-      targetDesignTypes: Array.isArray(template.targetDesignTypes) ? template.targetDesignTypes as string[] : []
-    };
+    return this.normalizeLayoutTemplate(template);
   }
 }
 
