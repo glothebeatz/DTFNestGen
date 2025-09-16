@@ -10,8 +10,8 @@ import {
 } from "lucide-react";
 
 interface VerticalSidebarProps {
-  currentView: 'dashboard' | 'nesting' | 'jobs';
-  onViewChange: (view: 'dashboard' | 'nesting' | 'jobs') => void;
+  currentView: 'dashboard' | 'nesting' | 'jobs' | 'reports';
+  onViewChange: (view: 'dashboard' | 'nesting' | 'jobs' | 'reports') => void;
   user?: {
     name: string;
     email: string;
@@ -62,8 +62,8 @@ export const VerticalSidebar: React.FC<VerticalSidebarProps> = ({
         </button>
 
         <button
-          onClick={() => {}}
-          className="nav-item"
+          onClick={() => onViewChange('reports')}
+          className={`nav-item ${currentView === 'reports' ? 'active' : ''}`}
         >
           <PrinterIcon className="nav-icon" size={20} />
           <span className="nav-text">Gio prints</span>

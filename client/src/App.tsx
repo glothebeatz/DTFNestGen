@@ -22,18 +22,20 @@ function ModernAppLayout() {
   const [location, navigate] = useLocation();
   const { user } = useAuth();
 
-  const handleViewChange = (view: 'dashboard' | 'nesting' | 'jobs') => {
+  const handleViewChange = (view: 'dashboard' | 'nesting' | 'jobs' | 'reports') => {
     const pathMap = {
       dashboard: '/dashboard',
       nesting: '/app',
-      jobs: '/jobs'
+      jobs: '/jobs',
+      reports: '/reports'
     };
     navigate(pathMap[view]);
   };
 
-  const getCurrentView = (): 'dashboard' | 'nesting' | 'jobs' => {
+  const getCurrentView = (): 'dashboard' | 'nesting' | 'jobs' | 'reports' => {
     if (location === '/dashboard') return 'dashboard';
     if (location === '/jobs') return 'jobs';
+    if (location === '/reports') return 'reports';
     return 'nesting';
   };
 
