@@ -143,7 +143,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
   });
 
   const login = async (email: string, password: string) => {
-    await loginMutation.mutateAsync({ email, password });
+    // Defensive normalization to ensure primitive strings
+    const emailStr = typeof email === 'string' ? email : String((email as any)?.value ?? email ?? '');
+    const passwordStr = typeof password === 'string' ? password : String((password as any)?.value ?? password ?? '');
+    
+    await loginMutation.mutateAsync({ email: emailStr, password: passwordStr });
   };
 
   const logout = async () => {

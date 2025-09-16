@@ -16,7 +16,9 @@ const RegisterPageModern = () => {
       return await AuthService.register({
         email: data.email,
         password: data.password,
-        businessName: data.name
+        firstName: "User", // Default since we only collect business name
+        lastName: "Account", // Default since we only collect business name  
+        companyName: data.name
       });
     },
     onSuccess: (data) => {

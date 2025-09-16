@@ -11,34 +11,21 @@ const LoginPageModern = () => {
   const { login } = useAuth();
   const { toast } = useToast();
 
-  const loginMutation = useMutation({
-    mutationFn: async (data: { email: string; password: string }) => {
-      return await AuthService.login(data);
-    },
-    onSuccess: (data) => {
-      if (data.user && (data.sessionToken || data.token)) {
-        login(data.user, data.sessionToken || data.token || '');
-      }
+  const handleAuth = async (data: { email: string; password: string; name?: string }) => {
+    try {
+      await login(data.email, data.password);
       toast({
         title: "Welcome back!",
         description: "Successfully logged in to your account."
       });
       navigate('/app');
-    },
-    onError: (error: Error) => {
+    } catch (error: any) {
       toast({
         title: "Login failed",
         description: error.message,
         variant: "destructive"
       });
     }
-  });
-
-  const handleAuth = async (data: { email: string; password: string; name?: string }) => {
-    await loginMutation.mutateAsync({
-      email: data.email,
-      password: data.password
-    });
   };
 
   const handleModeChange = (mode: 'signin' | 'signup') => {
