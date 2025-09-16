@@ -101,7 +101,9 @@ export function AuthProvider({ children }: AuthProviderProps) {
       const response = await apiRequest("POST", "/api/auth/login", { email, password });
       return response.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (response) => {
+      // Handle wrapped response format from server
+      const data = response.data || response;
       if (data.sessionToken && data.user) {
         setStoredToken(data.sessionToken);
         setUser(data.user);
