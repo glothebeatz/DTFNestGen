@@ -38,36 +38,20 @@ args = "npm run dev"
 waitForPort = 5000
 
 [[ports]]
-localPort = 3001
-externalPort = 6800
-
-[[ports]]
 localPort = 5000
 externalPort = 80
-
-[[ports]]
-localPort = 5001
-externalPort = 8008
-
-[[ports]]
-localPort = 5002
-externalPort = 8080
 
 [[ports]]
 localPort = 33429
 externalPort = 5173
 
 [[ports]]
-localPort = 36857
-externalPort = 3000
-
-[[ports]]
-localPort = 37237
+localPort = 34989
 externalPort = 8000
 
 [[ports]]
-localPort = 37603
-externalPort = 8099
+localPort = 36857
+externalPort = 3000
 
 [[ports]]
 localPort = 38671
@@ -76,10 +60,6 @@ externalPort = 5000
 [[ports]]
 localPort = 38809
 externalPort = 6000
-
-[[ports]]
-localPort = 39803
-externalPort = 8081
 
 [[ports]]
 localPort = 39933
@@ -96,3 +76,7 @@ externalPort = 4200
 [[ports]]
 localPort = 43017
 externalPort = 3002
+
+[[ports]]
+localPort = 46861
+externalPort = 6800

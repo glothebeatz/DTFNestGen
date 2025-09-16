@@ -1038,17 +1038,20 @@ export default function Canvas({
 
   const handleFitToScreen = () => {
     // Calculate zoom to fit canvas in viewport
-    const container = canvasRef.current?.parentElement;
+    const container = canvasRef.current?.parentElement?.parentElement; // Get the flex-1 container
     if (!container) return;
     
     const containerRect = container.getBoundingClientRect();
-    const maxWidth = containerRect.width - 64; // padding
-    const maxHeight = containerRect.height - 64;
+    // Account for container padding and some margin for the canvas border/shadow
+    const maxWidth = containerRect.width - 40; // p-4 padding (16px each side) + border/shadow margin
+    const maxHeight = containerRect.height - 40;
     
+    // Calculate what zoom level would fit the canvas in the available space
     const scaleX = maxWidth / mmToPixels(settings.width, 100);
     const scaleY = maxHeight / mmToPixels(settings.height, 100);
     const scale = Math.min(scaleX, scaleY);
     
+    // Ensure zoom stays within reasonable bounds
     const newZoom = Math.max(25, Math.min(400, scale * 100));
     onSettingsChange({ zoom: newZoom });
   };
@@ -1401,7 +1404,7 @@ export default function Canvas({
       </div>
 
       {/* Canvas Container */}
-      <div className="flex-1 p-8 overflow-auto bg-muted/10 flex items-center justify-center">
+      <div className="flex-1 p-4 overflow-auto bg-muted/10 flex items-center justify-center">
         <div className="relative">
           <canvas
             ref={canvasRef}
