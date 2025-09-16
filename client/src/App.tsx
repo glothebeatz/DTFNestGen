@@ -1,117 +1,118 @@
-import { Switch, Route, Link, useLocation } from "wouter";
+import { Switch, Route, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { Package, Briefcase } from "lucide-react";
 import { AuthProvider } from "@/contexts/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import NotFound from "@/pages/not-found";
 import DTFNesting from "@/pages/dtf-nesting";
 import JobQueue from "@/pages/job-queue";
 import LandingPage from "@/pages/landing";
-import RegisterPage from "@/pages/register";
-import LoginPage from "@/pages/login";
+import RegisterPage from "@/pages/register-modern";
+import LoginPage from "@/pages/login-modern";
 import DashboardPage from "@/pages/dashboard";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import ContactPage from "@/pages/contact";
 import ReportsPage from "@/pages/reports";
+import { ModernHeader } from "@/components/modern/ModernHeader";
+import { useAuth } from "@/contexts/AuthContext";
 
-function Navigation() {
-  const [location] = useLocation();
-  
-  const navItems = [
-    { path: "/dashboard", label: "Dashboard", icon: Briefcase },
-    { path: "/app", label: "DTF Nesting", icon: Package },
-    { path: "/jobs", label: "Job Queue", icon: Briefcase },
-  ];
-  
+function ModernAppLayout() {
+  const [location, navigate] = useLocation();
+  const { user } = useAuth();
+
+  const handleViewChange = (view: 'dashboard' | 'nesting' | 'jobs') => {
+    const pathMap = {
+      dashboard: '/dashboard',
+      nesting: '/app',
+      jobs: '/jobs'
+    };
+    navigate(pathMap[view]);
+  };
+
+  const getCurrentView = (): 'dashboard' | 'nesting' | 'jobs' => {
+    if (location === '/dashboard') return 'dashboard';
+    if (location === '/jobs') return 'jobs';
+    return 'nesting';
+  };
+
   return (
-    <Card className="p-4 m-4 mb-0">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-1">
-          <h1 className="text-xl font-bold mr-6">DTF Auto-Nesting Pro</h1>
-          <Separator orientation="vertical" className="h-6" />
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = location === item.path;
-            return (
-              <Link key={item.path} href={item.path}>
-                <Button 
-                  variant={isActive ? "default" : "ghost"}
-                  size="sm"
-                  className="flex items-center gap-2"
-                  data-testid={`nav-${item.path.slice(1) || 'home'}`}
-                >
-                  <Icon className="w-4 h-4" />
-                  {item.label}
-                </Button>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-    </Card>
+    <div className="min-h-screen bg-bs-bg-primary">
+      <ModernHeader
+        currentView={getCurrentView()}
+        onViewChange={handleViewChange}
+        user={user ? { name: user.companyName || user.fullName || user.email, email: user.email } : undefined}
+      />
+      <Switch>
+        <Route
+          path="/dashboard"
+          component={() => (
+            <ProtectedRoute>
+              <DashboardPage />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/reports"
+          component={() => (
+            <ProtectedRoute>
+              <ReportsPage />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/app"
+          component={() => (
+            <ProtectedRoute>
+              <DTFNesting />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/dtf-nesting"
+          component={() => (
+            <ProtectedRoute>
+              <DTFNesting />
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/jobs"
+          component={() => (
+            <ProtectedRoute>
+              <JobQueue />
+            </ProtectedRoute>
+          )}
+        />
+        <Route component={NotFound} />
+      </Switch>
+    </div>
   );
 }
 
 function Router() {
+  const [location] = useLocation();
+
+  // Use modern layout for authenticated app routes
+  const appRoutes = ['/dashboard', '/app', '/dtf-nesting', '/jobs', '/reports'];
+  const isAppRoute = appRoutes.some(route => location.startsWith(route));
+
+  if (isAppRoute) {
+    return <ModernAppLayout />;
+  }
+
+  // Use traditional layout for auth and landing pages
   return (
-    <div className="min-h-screen bg-background">
-      <Navigation />
-      <div className="p-4 pt-0">
-        <Switch>
-          <Route path="/" component={LandingPage} />
-          <Route path="/register" component={RegisterPage} />
-          <Route path="/login" component={LoginPage} />
-          <Route path="/forgot-password" component={ForgotPasswordPage} />
-          <Route path="/contact" component={ContactPage} />
-          <Route 
-            path="/dashboard" 
-            component={() => (
-              <ProtectedRoute>
-                <DashboardPage />
-              </ProtectedRoute>
-            )} 
-          />
-          <Route 
-            path="/reports" 
-            component={() => (
-              <ProtectedRoute>
-                <ReportsPage />
-              </ProtectedRoute>
-            )} 
-          />
-          <Route 
-            path="/app" 
-            component={() => (
-              <ProtectedRoute>
-                <DTFNesting />
-              </ProtectedRoute>
-            )} 
-          />
-          <Route 
-            path="/dtf-nesting" 
-            component={() => (
-              <ProtectedRoute>
-                <DTFNesting />
-              </ProtectedRoute>
-            )} 
-          />
-          <Route 
-            path="/jobs" 
-            component={() => (
-              <ProtectedRoute>
-                <JobQueue />
-              </ProtectedRoute>
-            )} 
-          />
-          <Route component={NotFound} />
-        </Switch>
-      </div>
+    <div className="min-h-screen bg-bs-bg-primary">
+      <Switch>
+        <Route path="/" component={LandingPage} />
+        <Route path="/register" component={RegisterPage} />
+        <Route path="/login" component={LoginPage} />
+        <Route path="/forgot-password" component={ForgotPasswordPage} />
+        <Route path="/contact" component={ContactPage} />
+        <Route component={NotFound} />
+      </Switch>
     </div>
   );
 }

@@ -151,8 +151,30 @@ export default function RegisterPage() {
   });
 
   const onSubmit = (data: RegisterForm) => {
-    const { confirmPassword, ...registrationData } = data;
-    registerMutation.mutate(registrationData);
+    try {
+      // Ensure all form data is properly typed as strings
+      const { confirmPassword, ...formData } = data;
+      const registrationData = {
+        email: String(formData.email || '').trim(),
+        password: String(formData.password || '').trim(),
+        firstName: String(formData.firstName || '').trim(),
+        lastName: String(formData.lastName || '').trim(),
+        companyName: String(formData.companyName || '').trim(),
+        monthlyDTFVolume: formData.monthlyDTFVolume
+      };
+
+      // Additional validation to ensure data types
+      Object.entries(registrationData).forEach(([key, value]) => {
+        if (key !== 'monthlyDTFVolume' && (typeof value !== 'string' || !value)) {
+          throw new Error(`${key} is required and must be text`);
+        }
+      });
+
+      registerMutation.mutate(registrationData);
+    } catch (error) {
+      console.error('Registration form validation error:', error);
+      // The error will be handled by the mutation's onError handler
+    }
   };
 
   return (

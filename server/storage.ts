@@ -82,8 +82,8 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   private async createEntity<TInsert, TSelect>(table: any, data: TInsert): Promise<TSelect> {
-    const result = await db.insert(table).values(data).returning();
-    return result[0];
+    const result = await db.insert(table).values(data as any).returning();
+    return (Array.isArray(result) ? result[0] : result) as TSelect;
   }
 
   private async updateEntity<TSelect>(table: any, id: string, updates: Partial<TSelect>): Promise<TSelect | undefined> {
@@ -106,7 +106,7 @@ export class PostgreSQLStorage implements IStorage {
 
   private async deleteEntity(table: any, id: string): Promise<boolean> {
     const result = await db.delete(table).where(eq(table.id, id)).returning();
-    return result.length > 0;
+    return Array.isArray(result) && result.length > 0;
   }
 
   private async getAllWithOrder<T>(table: any, orderColumn?: any): Promise<T[]> {
@@ -276,7 +276,11 @@ export class PostgreSQLStorage implements IStorage {
   }
 
   async getDesignsByProject(projectId: string): Promise<Design[]> {
-    return db.select().from(designs).where(eq(designs.projectId, projectId));
+    const result = await db.select().from(designs).where(eq(designs.projectId, projectId));
+    return result.map(design => ({
+      ...design,
+      tags: Array.isArray(design.tags) ? design.tags : []
+    })) as Design[];
   }
 
   async createDesign(insertDesign: InsertDesign): Promise<Design> {

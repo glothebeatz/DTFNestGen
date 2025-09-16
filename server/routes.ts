@@ -318,8 +318,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: "No file uploaded" });
       }
 
+      // **CRITICAL FIX**: Real image dimension detection
+      let actualWidth = 100;
+      let actualHeight = 100;
+
+      try {
+        const sharp = await import('sharp');
+        // Get actual image dimensions using sharp
+        const metadata = await sharp.default(req.file.buffer).metadata();
+        actualWidth = metadata.width || 100;
+        actualHeight = metadata.height || 100;
+
+        // Convert pixels to mm at 300 DPI (production standard)
+        const pixelsPerMm = 300 / 25.4; // 300 DPI to mm
+        actualWidth = Math.round(actualWidth / pixelsPerMm * 100) / 100;
+        actualHeight = Math.round(actualHeight / pixelsPerMm * 100) / 100;
+      } catch (imageError) {
+        console.warn('Failed to detect image dimensions, using defaults:', imageError);
+        // Fallback: use reasonable defaults based on file size for estimation
+        const fileSizeKB = req.file.size / 1024;
+        if (fileSizeKB > 500) { // Large file likely high resolution
+          actualWidth = 150;
+          actualHeight = 150;
+        }
+      }
+
       const fileData = req.file.buffer.toString('base64');
-      
+
       // Parse tags from comma-separated string to array
       const parseTags = (tagsString: string | undefined): string[] => {
         if (!tagsString || tagsString.trim() === '') return [];
@@ -330,15 +355,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const designData = {
         projectId: req.params.projectId,
-        name: req.body.name || req.file.originalname,
+        name: req.body.name || req.file.originalname.replace(/\.[^/.]+$/, ""), // Remove extension
         filename: req.file.originalname,
-        width: parseFloat(req.body.width) || 100,
-        height: parseFloat(req.body.height) || 100,
+        width: parseFloat(req.body.width) || actualWidth,
+        height: parseFloat(req.body.height) || actualHeight,
         x: parseFloat(req.body.x) || 0,
         y: parseFloat(req.body.y) || 0,
         rotation: parseInt(req.body.rotation) || 0,
         copies: parseInt(req.body.copies) || 1,
-        fileData,
+        fileData: `data:${req.file.mimetype};base64,${fileData}`,
         
         // Advanced Design Library fields
         category: req.body.category || "uncategorized",
@@ -356,8 +381,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const validatedData = insertDesignSchema.parse(designData);
       const design = await storage.createDesign(validatedData);
       res.status(201).json(design);
-    } catch (error) {
-      res.status(400).json({ message: "Invalid design data" });
+    } catch (error: any) {
+      console.error('Design upload error:', error);
+      if (error.name === 'ZodError') {
+        return res.status(400).json({ message: "Invalid design data", errors: error.errors });
+      }
+      res.status(500).json({ message: "Upload failed", error: error.message });
     }
   });
 

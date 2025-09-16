@@ -1,3 +1,6 @@
+/* BetterStack-Inspired Design System */
+@import './styles/betterstack-design.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
