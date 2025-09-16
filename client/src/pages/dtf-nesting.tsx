@@ -11,7 +11,7 @@ import AlgorithmComparisonDisplay from "@/components/AlgorithmComparison";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Moon, Sun, Plus, Save, Download, ChevronDown, FileText, Layers, FileImage } from "lucide-react";
+import { Moon, Sun, Plus, Save, Download, ChevronDown, FileText, Layers, FileImage, Settings, Bot } from "lucide-react";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import type { Project, Design, LayoutTemplate } from "@shared/schema";
@@ -1218,87 +1218,90 @@ export default function DTFNesting() {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
-      {/* Left Sidebar - Design Library & Controls */}
-      <div className="w-80 bg-card border-r border-border flex flex-col">
-        {/* Header */}
-        <div className="p-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <h1 className="text-xl font-semibold text-foreground">DTF Nesting</h1>
-            <Button
-              variant="ghost" 
-              size="icon"
-              onClick={() => setIsDark(!isDark)}
-              data-testid="button-theme-toggle"
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
+    <div className="app-layout">
+      {/* Professional Header with Toolbar */}
+      <div className="header-layout">
+        <div className="flex items-center gap-4">
+          <h1 className="text-lg font-semibold text-primary">DTF Auto-Nesting Pro</h1>
+          <Button
+            variant="ghost" 
+            size="icon"
+            onClick={() => setIsDark(!isDark)}
+            data-testid="button-theme-toggle"
+            className="toolbar-button secondary-button"
+          >
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </Button>
+        </div>
+        
+        {/* Main Toolbar */}
+        <div className="main-toolbar">
+          <div className="toolbar-left">
+            <button className="toolbar-button secondary-button">
+              <Settings className="w-4 h-4" />
+              Canvas: {canvasSettings.width}×{canvasSettings.height}{canvasSettings.unit}
+            </button>
           </div>
           
-          {/* New Project / Save / Load */}
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              <Button 
-                className="flex-1" 
-                onClick={handleNewProject}
-                disabled={createProjectMutation.isPending}
-                data-testid="button-new-project"
-              >
-                <Plus className="w-4 h-4 mr-2" />
-                New Project
-              </Button>
-              <Button 
-                variant="outline" 
-                onClick={handleLoadProject}
-                disabled={!currentProject || loadProjectMutation.isPending}
-                data-testid="button-load-project"
-                title="Load Project State"
-              >
-                {loadProjectMutation.isPending ? 'Loading...' : 'Load'}
-              </Button>
-            </div>
-            
-            {/* Save Status Indicator */}
-            {currentProject && (
-              <div className="text-xs text-muted-foreground px-2 py-1 bg-muted rounded">
-                {hasUnsavedChanges ? (
-                  <span className="text-orange-600">• Unsaved changes</span>
-                ) : lastSaveTime ? (
-                  <span className="text-green-600">• Saved at {lastSaveTime.toLocaleTimeString()}</span>
-                ) : (
-                  <span>• Not saved yet</span>
-                )}
-                {isAutoSaveEnabled && (
-                  <span className="ml-2 text-blue-600">(Auto-save on)</span>
-                )}
-              </div>
-            )}
+          <div className="toolbar-center">
             <Button 
-              variant="outline" 
-              size="icon" 
-              onClick={handleSaveProject}
-              disabled={!currentProject || saveProjectMutation.isPending}
-              data-testid="button-save-project"
-              title={hasUnsavedChanges ? "Save Project (Unsaved Changes)" : "Save Project"}
-              className={hasUnsavedChanges ? "border-orange-500 text-orange-500" : ""}
+              className="toolbar-button primary-button" 
+              onClick={() => document.getElementById('file-upload')?.click()}
+              disabled={!currentProject}
+              data-testid="button-upload-designs"
             >
-              <Save className={`w-4 h-4 ${saveProjectMutation.isPending ? 'animate-spin' : ''}`} />
+              <FileImage className="w-4 h-4" />
+              Upload Designs
             </Button>
             
-            {/* Professional DTF Export Menu */}
+            <select 
+              className="toolbar-button secondary-button select-input"
+              value={canvasSettings.algorithm}
+              onChange={(e) => handleCanvasSettingsChange({ algorithm: e.target.value as any })}
+              data-testid="select-algorithm"
+            >
+              <option value="bottom-left">Bottom-Left</option>
+              <option value="best-fit">Best Fit</option>
+              <option value="first-fit">First Fit</option>
+            </select>
+            
+            <div className="gap-control">
+              <label className="text-sm text-secondary">Gap:</label>
+              <input 
+                type="number" 
+                value={canvasSettings.spacing}
+                onChange={(e) => handleCanvasSettingsChange({ spacing: Number(e.target.value) })}
+                className="gap-input"
+                min="0"
+                max="20"
+                data-testid="input-spacing"
+              />
+              <span className="text-sm text-secondary">mm</span>
+            </div>
+            
+            <button 
+              className="auto-nest-button"
+              onClick={handleAutoNest}
+              disabled={!currentProject || designs.length === 0}
+              data-testid="button-auto-nest"
+            >
+              <Bot className="w-4 h-4" />
+              Auto-Nest
+            </button>
+          </div>
+          
+          <div className="toolbar-right">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button 
-                  variant="outline" 
-                  size="sm"
+                <button 
+                  className="toolbar-button secondary-button"
                   disabled={!currentProject || placedInstances.length === 0}
                   data-testid="button-export-menu"
-                  className="gap-2"
                 >
                   <Download className="w-4 h-4" />
-                  Export
+                  Export PDF
                   <ChevronDown className="w-3 h-3" />
-                </Button>
+                </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuLabel className="font-semibold">DTF Export Options</DropdownMenuLabel>
@@ -1377,6 +1380,68 @@ export default function DTFNesting() {
             </DropdownMenu>
           </div>
         </div>
+      </div>
+
+      {/* Left Sidebar - Design Library & Controls */}
+      <div className="sidebar-left">
+        <div className="panel">
+          <div className="panel-header">
+            <span>Project Controls</span>
+          </div>
+          <div className="panel-content">
+            {/* New Project / Save / Load */}
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <Button 
+                  className="flex-1 toolbar-button primary-button" 
+                  onClick={handleNewProject}
+                  disabled={createProjectMutation.isPending}
+                  data-testid="button-new-project"
+                >
+                  <Plus className="w-4 h-4" />
+                  New Project
+                </Button>
+                <Button 
+                  variant="outline"
+                  className="toolbar-button secondary-button"
+                  onClick={handleLoadProject}
+                  disabled={!currentProject || loadProjectMutation.isPending}
+                  data-testid="button-load-project"
+                  title="Load Project State"
+                >
+                  {loadProjectMutation.isPending ? 'Loading...' : 'Load'}
+                </Button>
+              </div>
+            
+              {/* Save Status Indicator */}
+              {currentProject && (
+                <div className="text-xs text-muted-foreground px-2 py-1 bg-muted rounded">
+                  {hasUnsavedChanges ? (
+                    <span className="text-orange-600">• Unsaved changes</span>
+                  ) : lastSaveTime ? (
+                    <span className="text-green-600">• Saved at {lastSaveTime.toLocaleTimeString()}</span>
+                  ) : (
+                    <span>• Not saved yet</span>
+                  )}
+                  {isAutoSaveEnabled && (
+                    <span className="ml-2 text-blue-600">(Auto-save on)</span>
+                  )}
+                </div>
+              )}
+              <Button 
+                variant="outline" 
+                size="icon" 
+                onClick={handleSaveProject}
+                disabled={!currentProject || saveProjectMutation.isPending}
+                data-testid="button-save-project"
+                title={hasUnsavedChanges ? "Save Project (Unsaved Changes)" : "Save Project"}
+                className={hasUnsavedChanges ? "border-orange-500 text-orange-500" : ""}
+              >
+                <Save className={`w-4 h-4 ${saveProjectMutation.isPending ? 'animate-spin' : ''}`} />
+              </Button>
+            </div>
+          </div>
+        </div>
 
         {/* Canvas Controls */}
         <CanvasControls 
@@ -1437,7 +1502,19 @@ export default function DTFNesting() {
       </div>
 
       {/* Main Canvas Area */}
-      <div className="flex-1 flex flex-col bg-background">
+      <div className="main-canvas-area">
+        <input
+          type="file"
+          id="file-upload"
+          multiple
+          accept="image/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            if (e.target.files) {
+              handleDesignUpload(e.target.files);
+            }
+          }}
+        />
         <Canvas
           settings={canvasSettings}
           designs={designs}
@@ -1457,17 +1534,19 @@ export default function DTFNesting() {
       </div>
 
       {/* Right Panel - Properties & Metrics */}
-      <PropertiesPanel
-        selectedDesign={designs.find((d: Design) => d.id === selectedDesignId)}
-        efficiencyMetrics={efficiencyMetrics}
-        warningsSummary={warningsSummary}
-        placedInstances={placedInstances}
-        onDesignUpdate={(designId, updates) => {
-          handleDesignPlacementChange(designId, updates);
-        }}
-        onDesignDelete={handleDesignDelete}
-        onDesignDuplicate={handleDesignDuplicate}
-      />
+      <div className="sidebar-right">
+        <PropertiesPanel
+          selectedDesign={designs.find((d: Design) => d.id === selectedDesignId)}
+          efficiencyMetrics={efficiencyMetrics}
+          warningsSummary={warningsSummary}
+          placedInstances={placedInstances}
+          onDesignUpdate={(designId, updates) => {
+            handleDesignPlacementChange(designId, updates);
+          }}
+          onDesignDelete={handleDesignDelete}
+          onDesignDuplicate={handleDesignDuplicate}
+        />
+      </div>
 
       {/* Algorithm Comparison Modal */}
       {algorithmComparison && (
