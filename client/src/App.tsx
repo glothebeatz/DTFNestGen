@@ -15,7 +15,7 @@ import DashboardPage from "@/pages/dashboard";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import ContactPage from "@/pages/contact";
 import ReportsPage from "@/pages/reports";
-import { ModernHeader } from "@/components/modern/ModernHeader";
+import { VerticalSidebar } from "@/components/modern/VerticalSidebar";
 import { useAuth } from "@/contexts/AuthContext";
 
 function ModernAppLayout() {
@@ -38,55 +38,57 @@ function ModernAppLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-bs-bg-primary">
-      <ModernHeader
+    <div className="min-h-screen bg-bs-bg-primary main-layout">
+      <VerticalSidebar
         currentView={getCurrentView()}
         onViewChange={handleViewChange}
         user={user ? { name: user.companyName || user.fullName || user.email, email: user.email } : undefined}
       />
-      <Switch>
-        <Route
-          path="/dashboard"
-          component={() => (
-            <ProtectedRoute>
-              <DashboardPage />
-            </ProtectedRoute>
-          )}
-        />
-        <Route
-          path="/reports"
-          component={() => (
-            <ProtectedRoute>
-              <ReportsPage />
-            </ProtectedRoute>
-          )}
-        />
-        <Route
-          path="/app"
-          component={() => (
-            <ProtectedRoute>
-              <DTFNesting />
-            </ProtectedRoute>
-          )}
-        />
-        <Route
-          path="/dtf-nesting"
-          component={() => (
-            <ProtectedRoute>
-              <DTFNesting />
-            </ProtectedRoute>
-          )}
-        />
-        <Route
-          path="/jobs"
-          component={() => (
-            <ProtectedRoute>
-              <JobQueue />
-            </ProtectedRoute>
-          )}
-        />
-        <Route component={NotFound} />
-      </Switch>
+      <div className="main-content">
+        <Switch>
+          <Route
+            path="/dashboard"
+            component={() => (
+              <ProtectedRoute>
+                <DashboardPage />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/reports"
+            component={() => (
+              <ProtectedRoute>
+                <ReportsPage />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/app"
+            component={() => (
+              <ProtectedRoute>
+                <DTFNesting />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/dtf-nesting"
+            component={() => (
+              <ProtectedRoute>
+                <DTFNesting />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/jobs"
+            component={() => (
+              <ProtectedRoute>
+                <JobQueue />
+              </ProtectedRoute>
+            )}
+          />
+          <Route component={NotFound} />
+        </Switch>
+      </div>
     </div>
   );
 }
