@@ -8,7 +8,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import NotFound from "@/pages/not-found";
 import DTFNesting from "@/pages/dtf-nesting";
 import JobQueue from "@/pages/job-queue";
-import LandingPage from "@/pages/landing";
+import BetterStackLanding from "@/pages/BetterStackLanding";
 import RegisterPage from "@/pages/register-modern";
 import LoginPage from "@/pages/login-modern";
 import DashboardPage from "@/pages/dashboard";
@@ -106,7 +106,7 @@ function Router() {
   return (
     <div className="min-h-screen bg-bs-bg-primary">
       <Switch>
-        <Route path="/" component={LandingPage} />
+        <Route path="/" component={BetterStackLanding} />
         <Route path="/register" component={RegisterPage} />
         <Route path="/login" component={LoginPage} />
         <Route path="/forgot-password" component={ForgotPasswordPage} />

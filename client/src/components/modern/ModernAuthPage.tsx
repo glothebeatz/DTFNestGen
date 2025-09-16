@@ -48,7 +48,7 @@ export const ModernAuthPage: React.FC<ModernAuthPageProps> = ({
       }
 
       if (mode === 'signup' && !formData.name) {
-        throw new Error('Name is required for signup');
+        throw new Error('Business name is required for registration');
       }
 
       // Validate email format
@@ -61,6 +61,12 @@ export const ModernAuthPage: React.FC<ModernAuthPageProps> = ({
       if (formData.password.length < 6) {
         throw new Error('Password must be at least 6 characters long');
       }
+
+      console.log('Form data being submitted:', {
+        email: formData.email,
+        password: '***',
+        name: mode === 'signup' ? formData.name : 'N/A'
+      });
 
       await onSubmit(formData);
     } catch (error) {
@@ -171,13 +177,13 @@ export const ModernAuthPage: React.FC<ModernAuthPageProps> = ({
               <form onSubmit={handleSubmit} className="space-y-4">
                 {mode === 'signup' && (
                   <div className="bs-form-group">
-                    <label className="bs-form-label">Full Name</label>
+                    <label className="bs-form-label">Business Name</label>
                     <input
                       type="text"
                       value={name}
                       onChange={(e) => setName(String(e.target.value))}
                       className={`bs-input ${loading ? 'opacity-60 cursor-not-allowed' : ''}`}
-                      placeholder="Enter your full name"
+                      placeholder="Enter your business name"
                       required
                       disabled={loading}
                     />
