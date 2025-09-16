@@ -193,7 +193,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.setPasswordResetToken(validatedData.email, resetToken, resetExpiry);
       
       // In a real app, send email here
-      console.log(`Password reset token for ${validatedData.email}: ${resetToken}`);
+      // TODO: Integrate with email service provider
       
       res.json({ message: "If the email exists, a reset link has been sent" });
     } catch (error: any) {

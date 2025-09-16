@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Crown, Zap, Target, Clock, X } from "lucide-react";
+import { formatCurrency, formatPercentage } from "@/lib/utils";
 import type { AlgorithmComparison } from "@/types/dtf";
 
 interface AlgorithmComparisonProps {
@@ -18,14 +19,6 @@ export default function AlgorithmComparisonDisplay({
 }: AlgorithmComparisonProps) {
   const formatTime = (ms: number) => {
     return ms < 1 ? '<1ms' : `${ms.toFixed(1)}ms`;
-  };
-
-  const formatPercentage = (value: number) => {
-    return `${value.toFixed(1)}%`;
-  };
-
-  const formatCurrency = (value: number) => {
-    return `$${value.toFixed(2)}`;
   };
 
   const getBadgeForResult = (result: any) => {

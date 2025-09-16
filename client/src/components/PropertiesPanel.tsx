@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { formatCurrency, formatPercentage } from "@/lib/utils";
 import { Image, Minus, Plus, RotateCw, Trash2, Copy, PiggyBank, AlertTriangle, AlertCircle, AlertOctagon, Activity, Target, Scissors, Clock, BarChart3, TrendingUp } from "lucide-react";
 import type { Design } from "@shared/schema";
 import type { DTFEfficiencyMetrics, WarningsSummary, DesignPlacement } from "@/types/dtf";
@@ -70,16 +71,6 @@ export default function PropertiesPanel({
     return `${Math.round(sizeInBytes / (1024 * 1024))} MB`;
   };
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD'
-    }).format(value);
-  };
-
-  const formatPercentage = (value: number) => {
-    return `${Math.round(value * 10) / 10}%`;
-  };
 
   /**
    * Calculate the proper cost per copy for a specific design
