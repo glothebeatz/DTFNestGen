@@ -63,23 +63,22 @@ export function AuthProvider({ children }: AuthProviderProps) {
         throw new Error("No session token");
       }
       
-      const response = await fetch("/api/auth/me", {
-        headers: {
-          "Authorization": `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-      });
-      
-      if (!response.ok) {
-        if (response.status === 401) {
+      try {
+        const response = await apiRequest("GET", "/api/auth/me", undefined, {
+          headers: {
+            "Authorization": `Bearer ${token}`,
+          },
+        });
+        
+        return response.json();
+      } catch (error: any) {
+        // Handle 401 Unauthorized - clear stored token and let query return null
+        if (error.message?.includes('401')) {
           removeStoredToken();
           throw new Error("Unauthorized");
         }
-        throw new Error("Failed to fetch user");
+        throw error;
       }
-      
-      return response.json();
     },
     enabled: !!getStoredToken(),
     retry: false,
@@ -122,13 +121,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     mutationFn: async () => {
       const token = getStoredToken();
       if (token) {
-        await fetch("/api/auth/logout", {
-          method: "POST",
+        await apiRequest("POST", "/api/auth/logout", undefined, {
           headers: {
             "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json",
           },
-          credentials: "include",
         });
       }
     },

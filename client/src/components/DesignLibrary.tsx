@@ -55,12 +55,9 @@ export default function DesignLibrary({
 
   const uploadDesignMutation = useMutation({
     mutationFn: async (formData: FormData) => {
-      const res = await fetch(`/api/projects/${projectId}/designs`, {
-        method: 'POST',
-        body: formData,
-        credentials: 'include'
+      const res = await apiRequest('POST', `/api/projects/${projectId}/designs`, formData, {
+        useFormData: true
       });
-      if (!res.ok) throw new Error('Upload failed');
       return res.json();
     },
     onSuccess: () => {
@@ -140,15 +137,9 @@ export default function DesignLibrary({
         formData.append('file', file);
       }
       
-      const res = await fetch(`/api/projects/${projectId}/designs`, {
-        method: 'POST',
-        body: formData,
-        credentials: 'include'
+      const res = await apiRequest('POST', `/api/projects/${projectId}/designs`, formData, {
+        useFormData: true
       });
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({ message: 'Duplication failed' }));
-        throw new Error(errorData.message || 'Duplication failed');
-      }
       return res.json();
     },
     onSuccess: () => {

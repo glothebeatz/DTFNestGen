@@ -11,11 +11,30 @@ export async function apiRequest(
   method: string,
   url: string,
   data?: unknown | undefined,
+  options?: {
+    headers?: Record<string, string>;
+    useFormData?: boolean;
+  }
 ): Promise<Response> {
+  const { headers: customHeaders = {}, useFormData = false } = options || {};
+  
+  let body: string | FormData | undefined;
+  let headers: Record<string, string> = { ...customHeaders };
+  
+  if (data) {
+    if (useFormData && data instanceof FormData) {
+      body = data;
+      // Don't set Content-Type for FormData, let browser handle it
+    } else {
+      body = JSON.stringify(data);
+      headers["Content-Type"] = "application/json";
+    }
+  }
+
   const res = await fetch(url, {
     method,
-    headers: data ? { "Content-Type": "application/json" } : {},
-    body: data ? JSON.stringify(data) : undefined,
+    headers,
+    body,
     credentials: "include",
   });
 
