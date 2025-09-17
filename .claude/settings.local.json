@@ -9,7 +9,9 @@
       "Bash(npm run test:*)",
       "Bash(fuser:*)",
       "Bash(pkill:*)",
-      "Bash(PORT=3001 npm run dev)"
+      "Bash(PORT=3001 npm run dev)",
+      "WebFetch(domain:coderabbit.ai)",
+      "WebFetch(domain:docs.coderabbit.ai)"
     ],
     "deny": [],
     "ask": []

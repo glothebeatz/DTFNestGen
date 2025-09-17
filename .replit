@@ -4,6 +4,7 @@ hidden = [".config", ".git", "generated-icon.png", "node_modules", "dist"]
 
 [nix]
 channel = "stable-24_05"
+packages = ["lacus"]
 
 [deployment]
 deploymentTarget = "autoscale"
@@ -42,6 +43,11 @@ localPort = 5000
 externalPort = 80
 
 [[ports]]
+localPort = 31742
+externalPort = 8000
+exposeLocalhost = true
+
+[[ports]]
 localPort = 33429
 externalPort = 5173
 
@@ -60,6 +66,11 @@ externalPort = 6000
 [[ports]]
 localPort = 39933
 externalPort = 3001
+
+[[ports]]
+localPort = 40692
+externalPort = 8008
+exposeLocalhost = true
 
 [[ports]]
 localPort = 42601
